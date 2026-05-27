@@ -18,6 +18,11 @@ export default async function AdminConversionsPage() {
     (sum, row) => sum + (row.provider_cost_cents ?? 0),
     0,
   );
+  const providerCounts = conversions.reduce<Record<string, number>>((acc, row) => {
+    const provider = row.provider ?? "unknown";
+    acc[provider] = (acc[provider] ?? 0) + 1;
+    return acc;
+  }, {});
 
   return (
     <section className="space-y-4">
@@ -33,7 +38,7 @@ export default async function AdminConversionsPage() {
           Gemini: {conversions.filter((x) => x.provider === "gemini").length}
         </div>
         <div className="rounded-md border p-3 text-sm">
-          OpenAI: {conversions.filter((x) => x.provider === "openai").length}
+          FLUX: {conversions.filter((x) => x.provider === "flux").length}
         </div>
         <div className="rounded-md border p-3 text-sm">
           Failures: {conversions.filter((x) => !!x.conversion_error).length}
@@ -49,6 +54,12 @@ export default async function AdminConversionsPage() {
         </div>
         <div className="rounded-md border p-3 text-sm">
           Missing Cost: {conversions.length - withCost.length}
+        </div>
+        <div className="rounded-md border p-3 text-sm">
+          Providers:{" "}
+          {Object.entries(providerCounts)
+            .map(([provider, count]) => `${provider}: ${count}`)
+            .join(", ") || "N/A"}
         </div>
       </div>
       <div className="overflow-x-auto rounded-md border">

@@ -24,26 +24,26 @@ function getOrCreate(
   return next;
 }
 
-export function checkUploadLimit(userId: string): {
+export function checkUploadLimit(userId: string, amount = 1): {
   ok: boolean;
   retryAfter?: number;
 } {
   const entry = getOrCreate(uploadCounts, userId, UPLOAD_WINDOW_MS);
-  if (entry.count >= UPLOAD_MAX) {
+  if (entry.count + amount > UPLOAD_MAX) {
     return { ok: false, retryAfter: Math.ceil((entry.resetAt - Date.now()) / 1000) };
   }
-  entry.count++;
+  entry.count += amount;
   return { ok: true };
 }
 
-export function checkConversionLimit(userId: string): {
+export function checkConversionLimit(userId: string, amount = 1): {
   ok: boolean;
   retryAfter?: number;
 } {
   const entry = getOrCreate(conversionCounts, userId, CONVERSION_WINDOW_MS);
-  if (entry.count >= CONVERSION_MAX) {
+  if (entry.count + amount > CONVERSION_MAX) {
     return { ok: false, retryAfter: Math.ceil((entry.resetAt - Date.now()) / 1000) };
   }
-  entry.count++;
+  entry.count += amount;
   return { ok: true };
 }

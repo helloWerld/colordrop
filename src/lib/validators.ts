@@ -9,12 +9,31 @@ import { normalizeUsStateCodeForLulu } from "./us-state";
 
 export const conversionContextEnum = z.enum(["one_off", "book"]);
 export type ConversionContext = z.infer<typeof conversionContextEnum>;
+export const MAX_BATCH_IMAGES = 10;
 
 /** POST /api/pages/convert — enforced server-side. */
 export const convertBodySchema = z.object({
   storage_path: z.string().min(1),
   conversion_context: conversionContextEnum,
   book_id: z.string().uuid().optional(),
+});
+
+export const conversionBatchCreateBodySchema = z.object({
+  storage_paths: z
+    .array(z.string().min(1))
+    .min(1)
+    .max(MAX_BATCH_IMAGES),
+  conversion_context: conversionContextEnum,
+  book_id: z.string().uuid().optional(),
+});
+
+export const bulkBookPagesBodySchema = z.object({
+  saved_conversion_id: z.string().uuid().optional(),
+  saved_conversion_ids: z
+    .array(z.string().uuid())
+    .min(1)
+    .max(128)
+    .optional(),
 });
 
 export const uuidSchema = z.string().uuid();

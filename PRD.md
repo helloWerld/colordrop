@@ -73,7 +73,7 @@ The following are **binding product decisions** for v1 (aligned with the decisio
 | **Stripe Customer Portal** | **Out of scope for v1** — no self-serve billing portal at launch. |
 | **Email** | **Stripe** = payment receipts; **Resend** = branded order confirmation and shipping updates. |
 | **After payment** | **Freeze** the PDF used for printing: **DB snapshot** at payment time; **no** content edits after payment (no long-term retention of pre-payment edit history required). |
-| **Conversion AI** | **Gemini (Nano Banana)** primary; **OpenAI** (see `src/lib/openai-fallback.ts`) as **second** step when Gemini fails. |
+| **Conversion AI** | **Gemini (Nano Banana)** primary; **FLUX.1 Kontext Pro via Replicate** as **second** step when Gemini fails. |
 | **Stylization** | **Not in product** — single default outline style only; no stylization column or user-facing setting. |
 | **Auth (Clerk)** | Email/password, **Google**, and **Facebook** at launch. |
 | **Admin** | **Email allowlist** for admin dashboard and admin-only APIs. |
@@ -266,9 +266,9 @@ Dashboard (order visible in history)
 
 | Requirement       | Details                                                                                                                                                                                            |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model provider    | **Gemini API (Nano Banana) primary; OpenAI image edit fallback** when Gemini fails (`src/lib/openai-fallback.ts`). |
+| Model provider    | **Gemini API (Nano Banana) primary; FLUX.1 Kontext Pro via Replicate fallback** when Gemini fails (`src/lib/flux-fallback.ts`). |
 | Primary model     | Gemini 2.5 Flash Image (`gemini-2.5-flash-image`) for photo-to-outline via image editing (image + prompt → image)                                                                                  |
-| Fallback model    | **OpenAI** (`gpt-image-1` via `images.edit` in `runLineartOpenAIFallback`) when Gemini errors or is unavailable. Log provider (**Gemini** vs **OpenAI**) in admin for cost/quality review.        |
+| Fallback model    | **FLUX.1 Kontext Pro** (`black-forest-labs/flux-kontext-pro` via Replicate) when Gemini errors or is unavailable. Log provider (**Gemini** vs **FLUX**) in admin for cost/quality review.        |
 | Outline style     | Single default — clean black-and-white coloring book outline (no alternate styles or presets).                                                                                                      |
 | Prompt            | Single default: clean black-and-white coloring book outline.                                                                                                                                        |
 | Output format     | PNG, 300 DPI, black outlines on white background                                                                                                                                                   |
@@ -363,7 +363,7 @@ Dashboard (order visible in history)
 | Authentication  | Clerk (managed auth)                                                     |
 | Database        | Supabase (PostgreSQL)                                                    |
 | File Storage    | Supabase Storage                                                         |
-| AI Processing   | Gemini API (Nano Banana) primary; OpenAI fallback per **§4.6** |
+| AI Processing   | Gemini API (Nano Banana) primary; FLUX fallback per **§4.6** |
 | PDF Generation  | `pdf-lib` (lightweight, no headless browser needed)                      |
 | Payments        | Stripe (Checkout Sessions + Webhooks)                                    |
 | Print & Ship    | Lulu Print API                                                           |
@@ -397,7 +397,7 @@ Dashboard (order visible in history)
           │             │                    │          │
           ▼             ▼                    ▼          ▼
    ┌────────────┐ ┌──────────────────┐  ┌─────────────┐ ┌──────────┐
-   │  Supabase  │ │ Gemini / OpenAI  │  │   Stripe    │ │  Lulu    │
+   │  Supabase  │ │ Gemini / FLUX    │  │   Stripe    │ │  Lulu    │
    │  Database  │ │ (AI conversion)   │  │   API       │ │  Print   │
    │  + Storage │ │                  │  │  (Payments) │ │  API     │
    └────────────┘ └──────────────────┘  └─────────────┘ └──────────┘
@@ -412,7 +412,7 @@ Dashboard (order visible in history)
 3. Client uploads image to Supabase Storage via signed upload URL.
 4. Client calls `POST /api/pages/convert` with the storage path and conversion_context (and book_id if in book flow).
 5. **Server checks conversion eligibility:** if `free_conversions_remaining` > 0, decrement it; else if user has purchased credits, deduct 1 (e.g. from cheapest pool first); else return 402 and prompt user to buy credits. Credits are never applied toward book price.
-6. API route sends image + single default prompt to conversion orchestrator: Gemini (Nano Banana) first; on failure, **OpenAI** fallback per **§4.6**.
+6. API route sends image + single default prompt to conversion orchestrator: Gemini (Nano Banana) first; on failure, **FLUX** fallback per **§4.6**.
 7. Converted outline image is downloaded (or received as inline data from Gemini) and stored in Supabase Storage.
 8. **Save to library:** insert into `saved_conversions` (user_id, original_image_path, outline_image_path, conversion_context: `book` or `one_off`).
 9. If in book editor: create/update `pages`; add to book. If one-off: client shows result with download/print / "Add to Book".
@@ -633,14 +633,14 @@ Each saved conversion can belong to at most one collection (`saved_conversions.c
 | Output           | PNG (as base64 in response; returned as data URL to route, then stored in Supabase) |
 | Environment vars | `GEMINI_API_KEY`                                                                    |
 
-### 7.4 OpenAI — Fallback AI Conversion
+### 7.4 FLUX — Fallback AI Conversion
 
 | Item             | Details                                                                        |
 | ---------------- | ------------------------------------------------------------------------------ |
-| Purpose          | **Second-step** line-art conversion when Gemini fails or is unavailable (see `runLineartOpenAIFallback` in `src/lib/openai-fallback.ts`) |
-| Endpoint         | `POST /v1/images/edits`                                                        |
-| Model            | `gpt-image-1` (image edit)                                                     |
-| Environment vars | `OPENAI_API_KEY` (**required in production** once orchestrator calls this path exclusively for fallback) |
+| Purpose          | **Second-step** line-art conversion when Gemini fails or is unavailable (see `runLineartFluxFallback` in `src/lib/flux-fallback.ts`) |
+| Endpoint         | Replicate official model predictions API                                                        |
+| Model            | `black-forest-labs/flux-kontext-pro`                                                     |
+| Environment vars | `REPLICATE_API_TOKEN` (**required in production** for `IMAGE_CONVERSION_PROVIDER=auto`) |
 
 ### 7.5 Stripe (Payments)
 
@@ -935,7 +935,7 @@ Each saved conversion can belong to at most one collection (`saved_conversions.c
 | Lulu printing (base)     | Lulu API                                | ~$2.50 for a 20-page book    |
 | Lulu printing (per page) | Lulu API                                | ~$0.02-0.04 per page         |
 | Lulu shipping (Standard) | Lulu API                                | ~$3.99 (domestic US)         |
-| AI conversion per page   | Gemini (primary) / OpenAI (fallback) | ~varies by provider; monitor in admin |
+| AI conversion per page   | Gemini (primary) / FLUX (fallback) | ~varies by provider; monitor in admin |
 | Stripe fees              | Stripe                                  | 2.9% + $0.30 per transaction |
 | Supabase / hosting       | Supabase + Vercel                       | Negligible at low volume     |
 
@@ -1069,7 +1069,7 @@ The no-refund policy must be communicated clearly at multiple touchpoints:
 | Page             | Content                                                                                                                          |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Terms of Service | User agreements, refund policy, acceptable use, IP disclaimer (user warrants they own rights to uploaded images)                 |
-| Privacy Policy   | Data collection, storage, sharing (with Lulu for shipping, Stripe for payment, **Google/Gemini** and **OpenAI** for AI conversion per subprocessors), retention, deletion |
+| Privacy Policy   | Data collection, storage, sharing (with Lulu for shipping, Stripe for payment, **Google/Gemini** and **Replicate/FLUX** for AI conversion per subprocessors), retention, deletion |
 | Cookie Policy    | Clerk session cookies, Vercel analytics (if applicable)                                                                          |
 
 ### 11.4 Content & IP Considerations
@@ -1102,7 +1102,7 @@ The no-refund policy must be communicated clearly at multiple touchpoints:
 | Task                    | Details                                                                                                                                                                       |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Image upload            | Multi-file upload to Supabase Storage with validation                                                                                                                         |
-| AI conversion           | Gemini (Nano Banana) primary + OpenAI fallback per **§4.6**, orchestrator, retry logic                                                                 |
+| AI conversion           | Gemini (Nano Banana) primary + FLUX fallback per **§4.6**, orchestrator, retry logic                                                                 |
 | Free tier & credits     | Before conversion: check free then paid credits; deduct free first, then paid; credits never apply to book price; use atomic updates for deductions                           |
 | Saved conversions       | Every completed conversion inserts into saved_conversions; user_id, original/outline paths                                                                                    |
 | One-off convert page    | Single-image upload → convert → save to library → download/print / "Add to Book"                                                                                              |
@@ -1213,9 +1213,9 @@ NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL=/dashboard
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=eyJ...
 
-# Image conversion: Gemini primary; OpenAI fallback when Gemini fails (target — see §1.1)
+# Image conversion: Gemini primary; FLUX fallback when Gemini fails (target — see §1.1)
 GEMINI_API_KEY=...
-OPENAI_API_KEY=sk-...
+REPLICATE_API_TOKEN=...
 
 # Stripe
 STRIPE_SECRET_KEY=sk_...
@@ -1312,8 +1312,8 @@ coloringbook/
 │   │   ├── supabase.ts                   # Supabase client
 │   │   ├── stripe.ts                     # Stripe helpers
 │   │   ├── lulu.ts                       # Lulu API client
-│   │   ├── convert.ts                    # Conversion orchestrator (Gemini → OpenAI)
-│   │   ├── openai-fallback.ts            # OpenAI line-art fallback
+│   │   ├── convert.ts                    # Conversion orchestrator (Gemini → FLUX)
+│   │   ├── flux-fallback.ts              # FLUX line-art fallback
 │   │   ├── pdf.ts                        # PDF generation
 │   │   ├── pricing.ts                    # Price calculation logic
 │   │   └── validators.ts                 # Zod schemas

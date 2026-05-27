@@ -38,6 +38,12 @@ export function checkProductionEnv(): ProductionReadiness {
     warnings.push("STRIPE_WEBHOOK_SECRET is not set.");
   }
 
+  if (isProd && luluSandbox) {
+    warnings.push(
+      "LULU_USE_SANDBOX=true in production; Lulu print jobs will use sandbox and will not be fulfilled.",
+    );
+  }
+
   if (isProd && !luluSandbox) {
     if (!process.env.LULU_CLIENT_KEY) {
       warnings.push("LULU_CLIENT_KEY is not set.");

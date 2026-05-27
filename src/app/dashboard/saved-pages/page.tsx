@@ -13,6 +13,13 @@ type Conversion = {
 };
 
 type Collection = { id: string; name: string; created_at: string };
+type Book = {
+  id: string;
+  title?: string | null;
+  page_count?: number | null;
+  page_tier?: number | null;
+  status?: string | null;
+};
 
 export default function SavedPagesPage() {
   const [conversions, setConversions] = useState<Conversion[]>([]);
@@ -24,6 +31,12 @@ export default function SavedPagesPage() {
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [loading, setLoading] = useState(true);
   const [urls, setUrls] = useState<Record<string, string>>({});
+  const [books, setBooks] = useState<Book[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedBookId, setSelectedBookId] = useState("");
+  const [addingToBook, setAddingToBook] = useState(false);
+  const [bulkMessage, setBulkMessage] = useState<string | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
 
   const loadConversions = async () => {
     const url = filterCollectionId
@@ -44,9 +57,17 @@ export default function SavedPagesPage() {
     }
   };
 
+  const loadBooks = async () => {
+    const res = await fetch("/api/books");
+    if (res.ok) {
+      const data = await res.json();
+      setBooks(data.books ?? []);
+    }
+  };
+
   useEffect(() => {
     (async () => {
-      await Promise.all([loadConversions(), loadCollections()]);
+      await Promise.all([loadConversions(), loadCollections(), loadBooks()]);
       setLoading(false);
     })();
   }, []);
@@ -115,6 +136,40 @@ export default function SavedPagesPage() {
       }
     } finally {
       setCreatingCollection(false);
+    }
+  };
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+    setBulkMessage(null);
+    setBulkError(null);
+  };
+
+  const handleBulkAddToBook = async () => {
+    if (!selectedBookId || selectedIds.length === 0) return;
+    setAddingToBook(true);
+    setBulkMessage(null);
+    setBulkError(null);
+    try {
+      const res = await fetch(`/api/books/${selectedBookId}/pages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ saved_conversion_ids: selectedIds }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBulkError(data.error ?? "Failed to add saved pages to book.");
+        return;
+      }
+      setBulkMessage(
+        `Added ${selectedIds.length} saved page${selectedIds.length === 1 ? "" : "s"} to your book.`,
+      );
+      setSelectedIds([]);
+      await loadBooks();
+    } finally {
+      setAddingToBook(false);
     }
   };
 
@@ -194,6 +249,65 @@ export default function SavedPagesPage() {
         </div>
       </div>
 
+      <div className="rounded-2xl border border-border bg-card p-4">
+        <h2 className="font-heading font-semibold text-foreground">
+          Bulk add to a book
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Select saved pages below, then choose an existing book.
+        </p>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <select
+            value={selectedBookId}
+            onChange={(e) => setSelectedBookId(e.target.value)}
+            className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+          >
+            <option value="">Choose a book</option>
+            {books.map((book) => {
+              const count = book.page_count ?? 0;
+              const tier = book.page_tier ?? 128;
+              return (
+                <option key={book.id} value={book.id}>
+                  {book.title?.trim() || "Untitled book"} ({count}/{tier})
+                </option>
+              );
+            })}
+          </select>
+          <button
+            type="button"
+            onClick={() => setSelectedIds(conversions.map((c) => c.id))}
+            disabled={conversions.length === 0 || addingToBook}
+            className="rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
+          >
+            Select all visible
+          </button>
+          <button
+            type="button"
+            onClick={handleBulkAddToBook}
+            disabled={!selectedBookId || selectedIds.length === 0 || addingToBook}
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            {addingToBook
+              ? "Adding…"
+              : `Add ${selectedIds.length || ""} selected`}
+          </button>
+          <Link
+            href="/dashboard/books/new"
+            className="rounded-lg border border-border bg-background px-4 py-2 text-center text-sm font-medium hover:bg-muted/50"
+          >
+            Create a book
+          </Link>
+        </div>
+        {bulkMessage && (
+          <p className="mt-2 text-sm text-emerald-600 dark:text-emerald-300">
+            {bulkMessage}
+          </p>
+        )}
+        {bulkError && (
+          <p className="mt-2 text-sm text-destructive">{bulkError}</p>
+        )}
+      </div>
+
       {conversions.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border bg-muted/20 p-8 text-center text-muted-foreground">
           No saved pages yet. Convert an image or add pages to a book to see
@@ -204,7 +318,11 @@ export default function SavedPagesPage() {
           {conversions.map((c) => (
             <div
               key={c.id}
-              className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm"
+              className={`rounded-2xl border bg-card overflow-hidden shadow-sm ${
+                selectedIds.includes(c.id)
+                  ? "border-primary ring-2 ring-primary/30"
+                  : "border-border"
+              }`}
             >
               <div className="aspect-square bg-muted/30">
                 {urls[c.id] ? (
@@ -221,6 +339,15 @@ export default function SavedPagesPage() {
               </div>
               <div className="p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(c.id)}
+                      onChange={() => toggleSelected(c.id)}
+                      className="h-4 w-4 rounded border-input"
+                    />
+                    Select
+                  </label>
                   <span className="text-xs text-muted-foreground">
                     {new Date(c.created_at).toLocaleDateString()}
                     {collections.find((x) => x.id === c.collection_id) && (
@@ -249,12 +376,13 @@ export default function SavedPagesPage() {
                     ))}
                   </select>
                   <div className="flex gap-2">
-                    <Link
-                      href={`/dashboard/books/new?add=${c.id}`}
+                    <button
+                      type="button"
+                      onClick={() => toggleSelected(c.id)}
                       className="text-sm font-medium text-primary hover:underline"
                     >
-                      Add to Book
-                    </Link>
+                      {selectedIds.includes(c.id) ? "Unselect" : "Add to Book"}
+                    </button>
                     {urls[c.id] && (
                       <a
                         href={urls[c.id]}

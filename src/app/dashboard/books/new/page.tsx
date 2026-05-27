@@ -111,7 +111,7 @@ export default function NewBookPage() {
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-          <h2 className="font-medium text-foreground">Book size</h2>
+          <h2 className="font-semibold text-foreground">Book size</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Choose the physical size of your book. For best print quality, use
             images at least the recommended size.
@@ -151,7 +151,7 @@ export default function NewBookPage() {
         </div>
 
         <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-          <h2 className="font-medium text-foreground">Number of images</h2>
+          <h2 className="font-semibold text-foreground">Number of images</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Books are printed double-sided (e.g. 12 images = 6 physical sheets)
           </p>
@@ -164,7 +164,7 @@ export default function NewBookPage() {
                   tiers: PAGE_TIERS_STAPLED,
                 },
                 {
-                  title: "Perfect-bound (paperback spine)",
+                  title: "Paperback spine",
                   subtitle: "64 images or more",
                   tiers: PAGE_TIERS_PERFECT_BOUND,
                 },
@@ -237,7 +237,8 @@ export default function NewBookPage() {
               <p className="whitespace-nowrap">
                 <span className="font-medium">Page Size:</span>{" "}
                 {BOOK_PRODUCTS[trimSizeId].label} (
-                {`${BOOK_PRODUCTS[trimSizeId].widthInches}" × ${BOOK_PRODUCTS[trimSizeId].heightInches}"`})
+                {`${BOOK_PRODUCTS[trimSizeId].widthInches}" × ${BOOK_PRODUCTS[trimSizeId].heightInches}"`}
+                )
               </p>
               <p className="whitespace-nowrap">
                 <span className="font-medium">Page Tier:</span> {pageTier}{" "}

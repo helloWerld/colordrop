@@ -82,18 +82,18 @@ Then configure **live** Stripe keys and **production** Lulu API credentials (nex
 
    `https://<your-domain>/api/webhooks/lulu`
 
-3. Set **`LULU_WEBHOOK_SECRET`** to the shared secret Lulu uses for HMAC verification. In production, missing secret or bad signature causes failures (`src/app/api/webhooks/lulu/route.ts`).
-4. Set contact/email vars as needed: **`LULU_CONTACT_EMAIL`**, **`RESEND_FROM_EMAIL`**, **`OPS_ALERT_EMAIL`** (see `.env.example`).
+3. Confirm the webhook is active and subscribed to **`PRINT_JOB_STATUS_CHANGED`** in the same Lulu environment as the API credentials.
+4. Set **`LULU_WEBHOOK_SECRET`** to the Lulu API/account secret used to sign the `Lulu-HMAC-SHA256` header. In production, missing secret or bad signature causes failures (`src/app/api/webhooks/lulu/route.ts`).
+5. Set contact/email vars as needed: **`LULU_CONTACT_EMAIL`**, **`RESEND_FROM_EMAIL`**, **`OPS_ALERT_EMAIL`** (see `.env.example`).
 
 ---
 
-## 7. Image conversion (Gemini / OpenAI)
+## 7. Image conversion (Gemini / FLUX)
 
-Configure at least one provider per your mode (`IMAGE_CONVERSION_PROVIDER` in `.env.example`: `auto` | `gemini` | `openai`).
+Configure at least one provider per your mode (`IMAGE_CONVERSION_PROVIDER` in `.env.example`: `auto` | `gemini`).
 
-- **`auto` (default):** In production, **`OPENAI_API_KEY` is required** even if you primarily use Gemini, so the OpenAI fallback is available (`conversion-provider-config.ts`).
+- **`auto` (default):** In production, **`REPLICATE_API_TOKEN` is required** even if you primarily use Gemini, so the FLUX fallback is available (`conversion-provider-config.ts`).
 - **`gemini`:** Only **`GEMINI_API_KEY`** is required in production.
-- **`openai`:** Only **`OPENAI_API_KEY`** is required.
 
 Optional model overrides are documented in `conversion-model-env.ts`.
 

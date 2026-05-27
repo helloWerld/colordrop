@@ -11,11 +11,11 @@ Turn your photos into custom printed coloring books. See [PRD.md](PRD.md) for fu
 
 ## Stack
 
-Next.js 14 (App Router), TypeScript, Tailwind, shadcn/ui, Clerk, Supabase, Gemini (Nano Banana) + OpenAI fallback for image conversion, Stripe, Lulu.
+Next.js 14 (App Router), TypeScript, Tailwind, shadcn/ui, Clerk, Supabase, Gemini (Nano Banana) + FLUX.1 Kontext Pro fallback via Replicate for image conversion, Stripe, Lulu.
 
 ## Setup
 
-1. Copy `.env.example` to `.env.local` and fill in keys (Clerk, Supabase, GEMINI_API_KEY and/or OPENAI_API_KEY for conversion, Stripe, etc.).
+1. Copy `.env.example` to `.env.local` and fill in keys (Clerk, Supabase, GEMINI_API_KEY and/or REPLICATE_API_TOKEN for conversion, Stripe, etc.).
 2. Add `DATABASE_URL` to `.env.local`: in Supabase Dashboard → **Settings → Database**, under **Connection string** choose **Use connection pooling**, then copy the **URI** (host should be `aws-0-<region>.pooler.supabase.com`, port 6543). Do not use the direct `db.*.supabase.co` URI—it can fail with ENOTFOUND.
 3. Run migrations: `npm run db:migrate` (applies `supabase/migrations/*.sql`).
 4. Create Supabase Storage buckets: `originals`, `outlines`, `covers`, `pdfs`.
@@ -41,7 +41,7 @@ Next.js 14 (App Router), TypeScript, Tailwind, shadcn/ui, Clerk, Supabase, Gemin
 
 - **Upload returns 500 or "Bucket not found"** — Create the required Storage buckets in Supabase Dashboard: **Storage** → **New bucket** → create `originals`, `outlines`, `covers`, and `pdfs` (public or with policies that allow your app to read/write). Or run `npm run storage:create-buckets`.
 
-- **"Conversion failed" when adding a page or converting a photo** — Image conversion uses Gemini (Nano Banana) and/or OpenAI depending on `IMAGE_CONVERSION_PROVIDER` in `.env.local` (`auto` when unset: Gemini first, OpenAI fallback; `gemini`: Gemini only; `openai`: OpenAI only). Set `GEMINI_API_KEY` (from [Google AI Studio](https://aistudio.google.com/apikey)) and/or `OPENAI_API_KEY` (from [OpenAI](https://platform.openai.com/api-keys)) as required for that mode. In production, `OPENAI_API_KEY` is required when the mode is `auto` (default) so fallback is available; Gemini-only production is valid with `IMAGE_CONVERSION_PROVIDER=gemini` and `GEMINI_API_KEY`. Check the terminal running `npm run dev` for the exact error (e.g. invalid key or provider outage).
+- **"Conversion failed" when adding a page or converting a photo** — Image conversion uses Gemini (Nano Banana) with FLUX.1 Kontext Pro via Replicate as fallback when `IMAGE_CONVERSION_PROVIDER=auto` (default). Set `GEMINI_API_KEY` (from [Google AI Studio](https://aistudio.google.com/apikey)) and `REPLICATE_API_TOKEN` (from [Replicate](https://replicate.com/account/api-tokens)) for production auto mode. Gemini-only production is valid with `IMAGE_CONVERSION_PROVIDER=gemini` and `GEMINI_API_KEY`. Check the terminal running `npm run dev` for the exact error (e.g. invalid key or provider outage).
 
 ## Getting Started
 

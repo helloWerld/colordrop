@@ -314,61 +314,80 @@ export default async function LandingPage() {
 
             <div className="mx-auto mt-12 grid max-w-5xl grid-cols-1 gap-8 md:grid-cols-2">
               <div className="relative flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">
-                <span className="absolute right-4 top-4 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-                  Most popular
-                </span>
-                <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#23A4EF]/50">
-                  <Package className="h-7 w-7" />
+                <div className="flex flex-row w-full items-center justify-start gap-2 mb-4">
+                  <div className=" flex h-14 min-w-14 items-center justify-center rounded-full bg-[#23A4EF]/50">
+                    <Package className="h-7 w-7" />
+                  </div>
+                  <div className="flex flex-col w-full">
+                    <h3 className="font-heading text-2xl font-bold text-foreground">
+                      Custom printed book
+                    </h3>
+                    <p className=" text-sm text-muted-foreground">
+                      Upload your images, convert them to coloring pages, and
+                      build a custom book. We print and ship to your door.
+                    </p>
+                  </div>
                 </div>
-                <h3 className="font-heading text-xl font-bold text-foreground">
-                  Custom printed book
-                </h3>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Upload your images, convert them to coloring pages, and build
-                  a custom book. We print and ship it directly to your door.
-                </p>
-                <p className="mt-3 text-sm font-medium text-foreground">
+                <video
+                  className="aspect-square w-full border-1 border-foreground rounded-lg p-2"
+                  src="/videos/birthday_book.mp4"
+                  playsInline
+                  muted
+                  loop
+                  autoPlay
+                  aria-label="Custom printed book"
+                />
+                <p className="mt-3 text-lg font-medium text-foreground">
                   Book at your door in ~1 week
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Best for: gifts, keepsakes, grandparents
+                  Best for: birthdays, holidays, family keepsakes, special
+                  events, and more.
                 </p>
                 <Link
                   href="/dashboard/books/new"
-                  className="mt-6 inline-block w-fit rounded-lg bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                  className="mt-6 inline-block w-full text-center rounded-lg bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                 >
                   Create your first book →
                 </Link>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Free to sign up — 3 conversions on us
-                </p>
               </div>
               <div className="flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm">
-                <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#FFDE00]/50">
-                  <Printer className="h-7 w-7" />
+                <div className="flex flex-row w-full items-center justify-start gap-2 mb-4">
+                  <div className=" flex h-14 min-w-14 items-center justify-center rounded-full bg-[#FFDE00]/50">
+                    <Printer className="h-7 w-7" />
+                  </div>
+                  <div className="flex flex-col w-full">
+                    <h3 className="font-heading text-2xl font-bold text-foreground">
+                      Convert & print yourself
+                    </h3>
+                    <p className=" text-sm text-muted-foreground">
+                      Upload one image at a time, convert it to a coloring page,
+                      then download and print whenever you like.
+                    </p>
+                  </div>
                 </div>
-                <h3 className="font-heading text-xl font-bold text-foreground">
-                  Convert & print yourself
-                </h3>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Upload one image at a time, convert it to a coloring page,
-                  then download and print whenever you like.
-                </p>
-                <p className="mt-3 text-sm font-medium text-foreground">
+                <video
+                  className="aspect-square w-full border-1 border-foreground rounded-lg p-2"
+                  src="/videos/single_page.mp4"
+                  playsInline
+                  muted
+                  loop
+                  autoPlay
+                  aria-label="Convert & print yourself"
+                />
+                <p className="mt-3 text-lg font-medium text-foreground">
                   Download in seconds, print anytime
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Best for: quick prints, classroom, one-off pages
+                  Best for: quick prints, classroom activities, one-off pages,
+                  and more.
                 </p>
                 <Link
                   href="/dashboard/convert"
-                  className="mt-6 inline-block w-fit rounded-lg bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                  className="mt-6 inline-block w-full text-center rounded-lg bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                 >
                   Convert & print immediately →
                 </Link>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Free to sign up — 3 conversions on us
-                </p>
               </div>
             </div>
           </div>

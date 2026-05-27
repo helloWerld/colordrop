@@ -1,179 +1,239 @@
-# ColorDrop — pre-launch checklist
+# ColorDrop — go-live checklist
 
-Checklist aligned with product decisions (see **Decisions log**). Check items off as you complete them.
+**Branch:** `dev` (work in progress; many launch-related changes are **not yet committed**).  
+**Detailed runbook:** [`src/lib/production-go-live.md`](src/lib/production-go-live.md) · **Env template:** [`.env.example`](.env.example) · **Lulu:** [`docs/lulu-integration.md`](docs/lulu-integration.md) · **Email ops:** [`docs/fulfillment-runbook.md`](docs/fulfillment-runbook.md) (Resend section)
 
----
-
-## Decisions log (reference)
-
-- **Shipping**: USA and Canada only for now; reflect clearly in marketing and checkout.
-- **Refunds / replacements**: All coloring books are custom printed — **no refunds or replacements** as a baseline for buyer’s remorse / change of mind. **Exception (ops):** If fulfillment cannot be completed after payment (e.g. Lulu submission fails after retries), **automatic Stripe refund** — see **Critical (money, fulfillment, security)**. Review **Lulu’s policy on misprints / manufacturing defects** separately.
-- **Support**: **hello@colordrop.ai** — target first response within **72 hours**.
-- **Margins**: Book/shipping markups are **not yet validated**; admin tooling should expose costs vs markups for review.
-- **Credits**: Credits are **only** for image conversions. **Cannot** be applied to book printing or shipping. Messaging must be clear everywhere; remove legacy fields/code paths that imply credits apply to books.
-- **Tax**: Registered in USA; collect tax where required for **USA and Canada** — **must be completed** in Stripe before production launch.
-- **Stripe Customer Portal**: **Skip for v1** — no self-serve billing portal at launch; revisit post-launch if needed.
-- **Email**: **Stripe** customer emails first (payment receipts), then **Resend** for product confirmations/notifications — see _Recommendations_ below.
-- **Lulu**: Printing/fulfillment via Lulu API behind the scenes — see _Recommendations_.
-- **After payment**: When payment completes, the **PDF used for printing must be frozen** — **DB snapshot** at payment (no need to retain historical edit artifacts over time). **No edits** to book/PDF content after payment.
-- **Conversion AI**: **Gemini (Nano Banana)** primary; **OpenAI** (`openai-fallback.ts`) as **second** step when Gemini fails.
-- **Stylization**: **Removed** — single default outline only; no stylization column or UI.
-- **Auth**: **Email/password**, **Google**, and **Facebook** enabled at launch (Clerk).
-- **Admin access**: **Email allowlist** for admin dashboard and admin-only APIs (no separate product decision on Clerk roles beyond that).
-- **Uploads**: Require a **checkbox**: representation of rights, consent, agreement to Terms & Privacy (and copyright/DMCA expectations as part of that agreement).
-- **GDPR**: Data subject requests handled **manually** via customer support (no self-serve export portal required for launch).
-- **Moderation**: **Terms + reactive takedown** (no automated moderation pipeline for launch).
-- **Infra**: No multi-region / data residency requirement.
-- **Analytics / errors**: **Vercel Analytics** only — **do not** add Sentry. **Custom logging** for Stripe and Lulu: **searchable log viewer** in the **admin dashboard**.
-- **`/api/config`**: **Not public** — **gate behind admin** (or remove public exposure of sandbox/test flags).
-- **Uptime**: Add **`GET /api/health`** for external uptime monitors.
-- **SEO**: Add **sitemap** and follow **SEO recommendations** in the SEO section below.
-- **Data retention**: Stakeholder preference: **~6 months** for retention where applicable — **must be reconciled** with implementation and legal/tax obligations (see _Open questions_).
+Use this file for **what you still need to do**. Code-complete items are marked `[x]` so you can focus on deploy, dashboards, DNS, and verification.
 
 ---
 
-## Recommendations (chargebacks, email, Lulu account)
+## 0. Ship the codebase first
 
-- **Chargebacks:** Turn on **Stripe Radar** with default rules; watch dispute rate in Stripe Dashboard. If fraud or disputes rise, tighten rules or enable **3D Secure** for higher-risk payments. Tune after first real traffic.
-- **Stripe vs Resend:** **Stripe** = official **payment receipts** (amount, last4, receipt link). **Resend** = ColorDrop-branded order confirmation and shipping updates.
-- **Lulu account:** Single Lulu API integration (production keys in secure env); sandbox keys separate for testing. Document account owner and backup API credentials.
-- **Lulu customer-facing defects:** Review Lulu’s published policies on misprints / reprints; align Terms and support scripts (separate from **technical** auto-refund when ColorDrop cannot submit print).
-
----
-
-## Reference: Stripe Customer Portal (what it is — deferred)
-
-**Stripe Customer Portal** is a hosted Stripe page for **self-serve** tasks: update **payment methods**, view **billing history** and **invoices**, and sometimes **cancel subscriptions**. It does **not** replace your app’s order history for physical books. **v1 decision: skip** — users pay via Checkout per order; card updates can happen on the next checkout or via support. Revisit after launch if you want a dedicated “manage payment method” flow without support.
+- [ ] **Commit and merge `dev` → production branch** (main/production): conversion batches, Gemini+FLUX conversion, Lulu webhook fixes, production-env warnings, and related UI/API changes.
+- [ ] **Run migrations on production Supabase** (pooler `DATABASE_URL`): all files in `supabase/migrations/`, including **`014_conversion_batches.sql`** if not already applied.
+- [ ] **Create storage buckets** on production if missing: `originals`, `outlines`, `covers`, `pdfs` (Dashboard or `npm run storage:create-buckets` with prod credentials).
+- [ ] **Deploy** to Vercel (or host) with `NODE_ENV=production` and production env vars set (see sections below).
+- [ ] **Smoke build locally** before deploy: `npm run build` · `npm test`
 
 ---
 
-## Open questions (please confirm)
+## 1. Hosting, domain, and environment variables
 
-1. **Retention “6 months” vs code today:** The app currently has logic tied to **90 days after fulfillment** for original-image cleanup (`/api/cron/cleanup-originals`). Does **6 months** mean (a) replace 90 days with ~180 days for originals, (b) a blanket cap on all customer data, or (c) something else? **Tax/accounting** often requires keeping order/financial records longer than 6 months — confirm with counsel so policy and code match.
-2. **“No replacements” vs Lulu:** If Lulu’s policy **does** offer reprint for manufacturing defects, do you want ColorDrop to **pass that through** to customers (still no cash refund), or **no replacements under any circumstance**? Wording in Terms depends on this.
+Set these in **Vercel → Project → Settings → Environment Variables** (Production). Do not commit secrets.
 
----
+| Variable | Production value / notes |
+|----------|-------------------------|
+| `NEXT_PUBLIC_APP_URL` | Canonical origin, e.g. `https://colordrop.ai` (no trailing path) |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | `pk_live_…` |
+| `CLERK_SECRET_KEY` | `sk_live_…` |
+| `NEXT_PUBLIC_SUPABASE_URL` | Production project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Production service role |
+| `STRIPE_SECRET_KEY` | `sk_live_…` |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `pk_live_…` |
+| `STRIPE_WEBHOOK_SECRET` | Live webhook signing secret (`whsec_…`) |
+| `STRIPE_USE_SANDBOX` | **Unset** or `false` |
+| `LULU_CLIENT_KEY` / `LULU_CLIENT_SECRET` | Production keys from [developers.lulu.com](https://developers.lulu.com/) |
+| `LULU_API_BASE_URL` | `https://api.lulu.com` |
+| `LULU_USE_SANDBOX` | **Unset** or `false` |
+| `LULU_WEBHOOK_SECRET` | **Same as Lulu API client secret** (HMAC key for `Lulu-HMAC-SHA256`) |
+| `LULU_CONTACT_EMAIL` | e.g. `orders@colordrop.ai` |
+| `GEMINI_API_KEY` | Production key |
+| `REPLICATE_API_TOKEN` | Required if `IMAGE_CONVERSION_PROVIDER=auto` (default) |
+| `RESEND_API_KEY` | Production Resend key |
+| `RESEND_FROM_EMAIL` | Verified sender, e.g. `ColorDrop <orders@colordrop.ai>` |
+| `OPS_ALERT_EMAIL` | Monitored inbox, e.g. `hello@colordrop.ai` |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | e.g. `hello@colordrop.ai` |
+| `CRON_SECRET` | Long random secret; used by cleanup cron |
+| `ADMIN_EMAIL_ALLOWLIST` | Comma-separated admin emails |
+| `BOOK_MARKUP_PERCENT` / `SHIPPING_MARKUP_PERCENT` | Confirm pricing (default `50` each); restart after change |
 
-## Critical (money, fulfillment, security)
+**Outside codebase — DNS & Vercel**
 
-- [x] **Duplicate book checkout:** Block checkout when the book already has an order or is already paid.
-- [x] **Webhook on failed order insert:** If order **insert** fails after successful payment (DB/unique constraint), alert ops and reconcile; **refund in Stripe** if payment cannot be matched to an order (avoid stranded charges).
-- [x] **Fulfillment failure → retry Lulu, then auto-refund:** After payment, if **`runFulfillment`** / Lulu print submission fails, **retry** Lulu submission (define max attempts/backoff in code). If retries are exhausted, **automatic Stripe refund** for that charge, update order state, notify customer and **hello@colordrop.ai**. Document in Terms that this applies to **inability to print/fulfill**, not discretionary refunds.
-- [x] **Cron auth:** Reject unauthenticated `GET /api/cron/cleanup-originals` in production (`CRON_SECRET` required).
-- [ ] **Lulu webhook:** Require `LULU_WEBHOOK_SECRET` + valid signature in production.
-- [ ] **Stripe production:** Live keys, webhooks, `NEXT_PUBLIC_APP_URL`, Stripe Tax configured for **US + CA** where required.
-- [ ] **Lulu production:** Sandbox off; production keys and API URL; no accidental mixing.
-- [x] **Freeze book at payment (DB snapshot):** Persist a **snapshot** of book + pages + cover data (and generated PDFs or inputs needed for Lulu) at payment time; **block all mutations** to that book after payment. No requirement to keep pre-payment edit history.
-- [x] **Fulfillment runbook:** Support playbooks for retry/refund path, Lulu defects vs technical failure, alignment with Lulu’s misprint policy.
-
----
-
-## Admin dashboard (internal only)
-
-- [x] **Access control:** **Email allowlist** for admins only; protect all `/admin` routes and admin-only APIs.
-- [x] **Customers / users:** List/search profiles, credits (free + paid), account metadata needed for support.
-- [x] **Orders:** All orders, statuses, Stripe IDs, Lulu job IDs, amounts, shipping, errors.
-- [x] **Markups & economics:** Surface **Lulu costs vs customer price** (book + shipping markups) for pricing validation.
-- [x] **Conversions / usage:** Image conversions, failures, provider (**Gemini** vs **OpenAI**), costs if available.
-- [x] **Images / content:** View customer uploads and generated outlines for support (with privacy safeguards).
-- [x] **Custom logging:** **Searchable log viewer** for **Stripe** (webhooks, key events, anomalies) and **Lulu** (API responses, print job status, errors).
-
----
-
-## Product, UX & copy
-
-- [x] **Credits vs printing:** Update **all** customer-facing copy: credits **only** for conversions; book printing + shipping **always separate charges**.
-- [x] **Support contact:** **hello@colordrop.ai** everywhere; **72h** response target where appropriate.
-- [x] **USA/Canada only:** Obvious on marketing and checkout.
-- [x] **Upload agreement checkbox:** Rights, consent, Terms & Privacy, copyright/DMCA as agreed.
-- [x] **Terms of Service:** No refunds for custom goods (except **technical non-fulfillment** auto-refund if implemented); Lulu misprint policy; support email; reactive takedown.
-- [x] **Order confirmation UX:** Polling / messaging when webhook is slow (`/order/confirmation`).
+- [ ] Point **colordrop.ai** (and **www** if used) to Vercel per Vercel’s DNS instructions.
+- [ ] Set production domain in Vercel project; confirm HTTPS.
+- [ ] After deploy, confirm **`GET https://colordrop.ai/api/health`** returns **200** with `"ok": true` and no unexpected `warnings` (restart dev server locally if route 404s after pulling — route exists at `src/app/api/health/route.ts`).
 
 ---
 
-- [ ] **Stripe Customer Portal:** **Out of scope for v1** — do not enable Customer Portal in Stripe Dashboard for launch (see **Reference** above; revisit post-launch).
+## 2. Supabase (production project)
+
+**Outside codebase**
+
+- [ ] Use a **dedicated production** Supabase project (not the dev DB unless intentional).
+- [ ] **Backups:** Dashboard → Database → Backups — confirm daily backups; consider PITR on Pro ([`docs/supabase-ops.md`](docs/supabase-ops.md)).
+- [ ] **Optional:** Test restore to a staging project before launch.
+- [ ] Verify **RLS/policies** and that `SUPABASE_SERVICE_ROLE_KEY` is never exposed client-side ([`docs/supabase-ops.md`](docs/supabase-ops.md) checklist).
+
+**In repo (already implemented)**
+
+- [x] Migrations through `013_pod_package_id_dotted.sql` (dotted Lulu SKUs).
+- [ ] Apply **`014_conversion_batches.sql`** on production when you ship batch conversion.
 
 ---
 
-## Resend & transactional email
+## 3. Clerk (authentication)
 
-**Code status:** Resend is already wired in `src/lib/email.ts` (`resend` package): **order confirmation** after payment (Stripe webhook), **shipping / tracking** (Lulu webhook when status ships), **customer email on technical fulfillment failure** (refund path), and **ops alerts** (e.g. Stripe webhook reconciliation). If `RESEND_API_KEY` is missing, sends are skipped and ops alerts fall back to `console.error` — acceptable for local dev, not for production.
+**Outside codebase**
 
-- [x] **Resend account & production API key:** Create/configure Resend for production; add `RESEND_API_KEY` to Vercel (or host) **production** env; use a separate test/preview key for non-prod if you want to avoid sending real mail from dev.
-- [x] **Domain & DNS (deliverability):** In Resend, **verify the sending domain** (e.g. `colordrop.ai` or `mail.colordrop.ai` per your choice). Add the DNS records Resend provides (SPF, DKIM; DMARC as recommended). Until the domain is verified, production sends from `@colordrop.ai` may fail or use Resend’s sandbox constraints.
-- [x] **`RESEND_FROM_EMAIL`:** Set explicitly to a **verified** sender (format matches `email.ts`, e.g. `ColorDrop <orders@colordrop.ai>`). Defaults in code assume `orders@colordrop.ai` — the address must be allowed for the verified domain.
-- [x] **`OPS_ALERT_EMAIL`:** Confirm the inbox for internal alerts (defaults to `hello@colordrop.ai` in code). Override in env if ops uses a different address; ensure it is monitored.
-- [x] **`LULU_CONTACT_EMAIL`:** Set for Lulu print-job **contact_email** (see `src/lib/fulfillment.ts`); if unset, code falls back to `RESEND_FROM_EMAIL`. Align with support/ops expectations (may match `orders@` or `hello@`).
-- [ ] **End-to-end mail checks (staging):** With real webhooks or manual triggers, confirm: order confirmation after checkout, shipping email when Lulu marks shipped, fulfillment-failure email on forced failure path, and ops alert path if you simulate a reconciliation alert. Spot-check spam placement and from/reply expectations.
-- Evidence/work completed in codebase:
-  - Added env documentation for `RESEND_FROM_EMAIL`, `OPS_ALERT_EMAIL`, and `LULU_CONTACT_EMAIL` in `.env.example`.
-  - Added operator runbook instructions and acceptance evidence in `docs/fulfillment-runbook.md`.
-  - Added automated coverage for transactional email send paths in `src/lib/email.test.ts`.
-  - **Vitest:** `npm test` — 18 files, 83 tests passed (2026-04-08). Email paths are exercised with mocked Resend; staging E2E mail (item above) is still manual per `docs/fulfillment-runbook.md`.
-- [ ] **(Optional, later)** Resend **webhooks** for bounces/complaints or a suppression workflow — not required for v1 if volume is low; revisit if deliverability issues appear.
+- [ ] Production Clerk instance with **live** keys (`pk_live_` / `sk_live_`).
+- [ ] **Allowed origins / redirect URLs:** `https://colordrop.ai` (and `www` if used).
+- [ ] Enable sign-in methods per product: **email**, **Google**, **Facebook** (PRD).
+- [ ] Set **`ADMIN_EMAIL_ALLOWLIST`** in production to your admin email(s).
 
 ---
 
-## Fulfillment & Lulu
+## 4. Stripe (live payments & tax)
 
-- [x] **Lulu policy review:** Document misprint / defect handling from Lulu’s official policy; align support script and Terms.
-- [x] **PDF signed URLs:** Ensure Lulu retrieves PDFs before URL expiry (or adjust TTL/strategy).
+**Outside codebase**
 
----
+- [ ] Stripe Dashboard → **Live** mode.
+- [ ] Create **live** webhook: `https://colordrop.ai/api/webhooks/stripe`  
+  - Subscribe at minimum: **`checkout.session.completed`** (only event handled in `src/app/api/webhooks/stripe/route.ts`).
+- [ ] Copy webhook signing secret → **`STRIPE_WEBHOOK_SECRET`** (must match live endpoint, not test CLI secret).
+- [ ] **Stripe Tax:** Enable and configure for **US + CA** (required before launch — checkout uses `automatic_tax` when `NODE_ENV=production`).
+- [ ] Confirm **Stripe Customer Portal** stays **disabled / not linked** for v1 (PRD).
+- [ ] Optional: Enable **Stripe Radar**; monitor disputes after launch ([`TODO.md` decisions in PRD](PRD.md)).
 
-## AI & conversion pipeline
+**In repo**
 
-- [x] **Wire OpenAI as fallback:** **Gemini** first; on failure, **OpenAI** via `openai-fallback.ts`. Require **`OPENAI_API_KEY`** in production; test end-to-end.
-- [x] **Cost monitoring:** Log provider per conversion in admin; tune prompts/models for cost vs quality.
-
----
-
-## Auth (Clerk)
-
-- [x] **OAuth:** Enable **Google** and **Facebook**; production redirect URLs.
-- [x] **Email/password:** Enabled.
+- [x] Checkout, webhooks, fulfillment enqueue, duplicate-checkout guard, failure refunds.
+- [x] Production env checks warn on test keys (`sk_test_` / `pk_test_`).
 
 ---
 
-## Observability & quality
+## 5. Lulu (print & fulfillment)
 
-- [x] **Vercel Analytics:** Primary analytics (no Sentry). Remove lingering **Sentry** references in **PRD** / internal docs when edited.
-- [x] **E2E / CI:** Expand Playwright; GitHub Actions (lint, test, optional e2e).
-- [x] **`GET /api/health`:** **Add** for uptime monitoring (confirm returns OK when app + critical env are present).
+**In repo (on `dev` — ship before relying on production)**
 
----
+- [x] Production/sandbox switching (`LULU_USE_SANDBOX`, credential diagnostics).
+- [x] Dotted `pod_package_id` SKUs; cost API; print jobs with signed PDF URLs; fulfillment retries.
+- [x] Webhook handler: `Lulu-HMAC-SHA256`, `{ topic, data }` wrapper, `line_item_statuses` tracking ([`src/app/api/webhooks/lulu/route.ts`](src/app/api/webhooks/lulu/route.ts)).
+- [x] `/api/health` warns if `LULU_USE_SANDBOX=true` in production.
 
-## SEO & discoverability
+**Outside codebase — required before taking real book orders**
 
-- [x] **`sitemap.xml`:** Generate sitemap (Next.js Metadata Route Handler or static) listing public URLs: home, pricing, FAQ, terms, privacy, cookies, sign-in/up as appropriate.
-- [x] **`robots.txt`:** Allow indexing of marketing pages; disallow `/dashboard`, `/api`, admin, webhooks.
-- [x] **Per-page metadata:** Unique `<title>` and `description` for main marketing routes; Open Graph (`og:title`, `og:description`, `og:image`) and Twitter card tags for link previews.
-- [x] **Canonical URLs:** Set canonical on marketing pages to avoid duplicate-content issues (e.g. with/without trailing slash, `www` vs apex) — match production host in `NEXT_PUBLIC_APP_URL`.
-- [x] **Structured data (optional):** `Organization` or `WebSite` JSON-LD on homepage if you want rich results; low priority vs sitemap + metadata.
-- [x] **Performance:** Core Web Vitals-friendly images (Next/Image where applicable); affects SEO indirectly.
-
----
-
-## Technical cleanup (codebase & docs — when implementing)
-
-- [x] **Remove stylization:** Remove from schema, API, UI, tests, **PRD**/docs.
-- [x] **Remove legacy “credits applied to book”:** Remove `credits_applied_value_cents` (and related UI); migration if columns dropped.
-- [x] **Conversion partial failure:** If `saved_conversions` succeeds but book `pages` insert fails, refund credit or fix transactionally.
-- [x] **`.env.example`:** `CRON_SECRET`, `LULU_WEBHOOK_SECRET`, `LULU_CONTACT_EMAIL`, `OPENAI_API_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `OPS_ALERT_EMAIL`, support/public email vars (`NEXT_PUBLIC_SUPPORT_EMAIL`, etc.).
-- [x] **Rate limits:** In-memory limits per PRD (optional durable/shared store deferred).
-- [x] **`/api/config`:** **Gate behind admin** only; do not expose sandbox/test flags to anonymous clients.
+- [ ] **Lulu production account** at [developers.lulu.com](https://developers.lulu.com/) — separate from sandbox ([developers.sandbox.lulu.com](https://developers.sandbox.lulu.com/)).
+- [ ] **Saved payment method** on the **production** Lulu API account (Lulu charges print + shipping per job; see Lulu getting-started guide).
+- [ ] Set production **`LULU_CLIENT_KEY`**, **`LULU_CLIENT_SECRET`**, **`LULU_API_BASE_URL=https://api.lulu.com`**.
+- [ ] **`LULU_USE_SANDBOX=false`** (or unset) on production; do not leave sandbox keys as the effective mode.
+- [ ] Register webhook in **production** Lulu dashboard:  
+  - URL: `https://colordrop.ai/api/webhooks/lulu`  
+  - Topic: **`PRINT_JOB_STATUS_CHANGED`**  
+  - Confirm webhook **`is_active`** after any failed deliveries (Lulu deactivates after 5 failures).
+- [ ] Set **`LULU_WEBHOOK_SECRET`** = production **API client secret** (used to verify `Lulu-HMAC-SHA256` on raw body).
+- [ ] **Verify webhook end-to-end:** Use Lulu’s webhook test tool or a sandbox→prod test job; confirm order `lulu_status` / tracking updates and shipping email fires on **SHIPPED**.
+- [ ] Optional but recommended: **proof print** in production Lulu for one trim/binding you sell; confirm PDFs normalize (see [`docs/lulu-integration.md`](docs/lulu-integration.md) SKU checklist).
 
 ---
 
-## Smaller / polish
+## 6. Image conversion (Gemini + FLUX)
 
-- [x] **Security headers:** Review `next.config` headers (HSTS on HTTPS, frame options, referrer policy).
+**Outside codebase**
+
+- [ ] **Google AI Studio:** Production **`GEMINI_API_KEY`**.
+- [ ] **Replicate:** Production **`REPLICATE_API_TOKEN`** (required for default `IMAGE_CONVERSION_PROVIDER=auto`).
+- [ ] Confirm quotas/billing on both providers for launch traffic.
+
+**In repo**
+
+- [x] Gemini primary, FLUX fallback via Replicate; OpenAI path removed.
+- [x] Conversion batches API + UI (requires migration `014` on prod).
 
 ---
 
-## Non-code / operations
+## 7. Resend & transactional email
 
-- [x] Legal review of Terms / Privacy / Cookies (USA + Canada; refund stance including **technical auto-refund**; Lulu alignment).
-- [x] Stripe account live-ready; Lulu production API access confirmed.
-- [x] **Supabase:** Backups; service role never exposed to clients.
-- [x] **Retention policy:** Finalize written policy (6 months vs tax rules vs cron behavior) and implement cleanup schedules.
+**Outside codebase — DNS & Resend dashboard** ([`docs/fulfillment-runbook.md`](docs/fulfillment-runbook.md))
+
+- [ ] Resend: production API key → **`RESEND_API_KEY`**.
+- [ ] Add and verify sending domain **`colordrop.ai`** (or subdomain): SPF, DKIM, DMARC at DNS provider.
+- [ ] Wait until Resend shows domain **Verified**.
+- [ ] Set **`RESEND_FROM_EMAIL`**, **`OPS_ALERT_EMAIL`**, **`LULU_CONTACT_EMAIL`** on production host.
+
+**Manual verification (staging or production with care)**
+
+- [ ] **Order confirmation** after checkout (Stripe webhook → Resend).
+- [ ] **Shipping notification** when Lulu marks order shipped (Lulu webhook).
+- [ ] **Fulfillment failure / refund** email on terminal failure path.
+- [ ] **Ops alert** on reconciliation / critical webhook failures (simulate if needed).
+- [ ] Spot-check spam folder and From/Reply expectations.
+
+- [ ] **(Optional, post-v1)** Resend webhooks for bounces/complaints.
+
+---
+
+## 8. Cron (original image cleanup)
+
+**In repo**
+
+- [x] `GET /api/cron/cleanup-originals` requires `Authorization: Bearer <CRON_SECRET>` in production.
+- [x] Policy: 180 days after fulfillment ([`docs/retention-policy.md`](docs/retention-policy.md)).
+
+**Outside codebase**
+
+- [ ] Set **`CRON_SECRET`** on production.
+- [ ] Schedule **daily** job on Vercel Cron (or external scheduler) — **no `vercel.json` in repo**; configure in Vercel dashboard:
+  - `GET https://colordrop.ai/api/cron/cleanup-originals`
+  - Header: `Authorization: Bearer <CRON_SECRET>`
+- [ ] Confirm first run succeeds (check logs / storage object counts).
+
+---
+
+## 9. Legal, support, and policy alignment
+
+**Outside codebase / business**
+
+- [ ] Confirm **Terms**, **Privacy**, **FAQ** copy matches live policy (no refunds for buyer’s remorse; technical auto-refund path; US/CA shipping only).
+- [ ] **Open question — retention:** Stakeholder “~6 months” vs code **180 days** post-fulfillment for originals — align Privacy §4 and [`docs/retention-policy.md`](docs/retention-policy.md) with counsel.
+- [ ] **Open question — Lulu defects:** Decide whether manufacturing defects get Lulu reprint vs “no replacements” wording in Terms.
+- [ ] **GDPR/DSAR:** Manual process via **hello@colordrop.ai** (no export portal v1).
+
+**In repo**
+
+- [x] Marketing legal pages: `/privacy`, `/terms`, `/cookies`, `/faq`.
+- [x] Upload rights checkbox on conversion flow (per PRD).
+
+---
+
+## 10. Go-live verification (production)
+
+Run after deploy and env configuration:
+
+- [ ] **`GET /api/health`** → 200, `"ok": true`, empty or acceptable `warnings`.
+- [ ] Sign up / sign in (Clerk) on production domain.
+- [ ] Convert an image (Gemini; confirm FLUX if you force a Gemini failure in staging).
+- [ ] Create book → checkout with **live** Stripe (small real charge or controlled test) → order row + fulfillment + Lulu job (or intentional sandbox-only staging deploy first).
+- [ ] Stripe Dashboard: webhook deliveries succeeding.
+- [ ] Lulu Dashboard: print job created; webhook submissions succeeding.
+- [ ] Admin (`/admin`): allowlisted email can view orders, economics, conversion logs.
+- [ ] Confirm **no** Stripe test-mode or Lulu sandbox banners on production UI.
+- [ ] Vercel Analytics receiving traffic (expected via `@vercel/analytics`).
+
+---
+
+## 11. Post-launch monitoring
+
+- [ ] Monitor Stripe + Lulu dashboards for failed webhooks/API errors.
+- [ ] Monitor **`OPS_ALERT_EMAIL`** and **hello@colordrop.ai** for fulfillment failures.
+- [ ] Review admin **economics** view — validate `BOOK_MARKUP_PERCENT` / `SHIPPING_MARKUP_PERCENT` against real Lulu costs.
+- [ ] Keep sandbox keys only on preview/staging; never mix test webhook secrets with live endpoints.
+
+---
+
+## Quick reference: code already done (no action unless deploying)
+
+| Area | Status |
+|------|--------|
+| Book checkout, Stripe Tax (prod), order snapshot at payment | Done |
+| Lulu pricing, print job, retries, signed PDFs | Done |
+| Lulu webhook signature + payload shape | Done on `dev` |
+| Fulfillment failure → retry → Stripe refund + emails | Done |
+| Cron cleanup route + auth | Done |
+| `/api/health` + `checkProductionEnv` warnings | Done |
+| Admin dashboard (orders, economics, conversions, logs) | Done |
+| Gemini + FLUX conversion; batch conversion feature | Done on `dev` (needs migration 014 on prod) |
+| US/CA shipping only | Done |
+
+---
+
+*Last updated for `dev` branch go-live planning. Prune or check off items as you complete them.*
