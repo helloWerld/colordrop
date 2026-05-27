@@ -95,6 +95,16 @@ describe("checkProductionEnv", () => {
     );
   });
 
+  it("warns when LULU_USE_SANDBOX=true in production", async () => {
+    stubAllEnv({ LULU_USE_SANDBOX: "true" });
+    const { checkProductionEnv } = await import("./production-env-check");
+    const result = checkProductionEnv();
+    expect(result.ready).toBe(false);
+    expect(result.warnings).toEqual(
+      expect.arrayContaining([expect.stringContaining("LULU_USE_SANDBOX")]),
+    );
+  });
+
   it("skips Lulu live checks when LULU_USE_SANDBOX=true", async () => {
     stubAllEnv({
       LULU_USE_SANDBOX: "true",

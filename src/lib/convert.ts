@@ -1,15 +1,15 @@
 /**
  * Conversion orchestrator: IMAGE_CONVERSION_PROVIDER selects auto (Gemini
- * primary + OpenAI fallback), gemini-only, or openai-only.
+ * primary + FLUX fallback) or gemini-only.
  */
 
 import imageSize from "image-size";
 import { parseImageConversionProviderMode } from "@/lib/conversion-provider-config";
+import { runLineartFluxFallback } from "@/lib/flux-fallback";
 import { runLineartConversionWithMetadata as runGeminiConversion } from "@/lib/gemini";
-import { runLineartOpenAIFallback } from "@/lib/openai-fallback";
 import { resizeLineartOutputToDataUrl } from "@/lib/resize-conversion-output";
 
-export type ConversionProvider = "gemini" | "openai";
+export type ConversionProvider = "gemini" | "flux";
 
 export type LineartConversionResult = {
   imageUrl: string;
@@ -64,23 +64,10 @@ export async function runLineartWithFallback(
   }
   const mode = parsed.mode;
   const hasGemini = !!process.env.GEMINI_API_KEY;
-  const hasOpenAI = !!process.env.OPENAI_API_KEY;
+  const hasFlux = !!process.env.REPLICATE_API_TOKEN;
 
   const { width, height } = await readSourceDimensions(imageUrl);
   const dimensions = { width, height };
-
-  if (mode === "openai") {
-    console.info(
-      "[convert] IMAGE_CONVERSION_PROVIDER=openai, using OpenAI only.",
-    );
-    if (!hasOpenAI) {
-      throw new Error(
-        "No conversion provider available. Set GEMINI_API_KEY or OPENAI_API_KEY.",
-      );
-    }
-    const result = await runLineartOpenAIFallback(imageUrl, dimensions);
-    return withNormalizedDimensions(result, "openai", width, height);
-  }
 
   if (mode === "gemini") {
     console.info(
@@ -88,7 +75,7 @@ export async function runLineartWithFallback(
     );
     if (!hasGemini) {
       throw new Error(
-        "No conversion provider available. Set GEMINI_API_KEY or OPENAI_API_KEY.",
+        "No conversion provider available. Set GEMINI_API_KEY.",
       );
     }
     const result = await runGeminiConversion(imageUrl, dimensions);
@@ -101,20 +88,20 @@ export async function runLineartWithFallback(
       return withNormalizedDimensions(result, "gemini", width, height);
     } catch (e) {
       console.warn(
-        "[convert] Gemini conversion failed, falling back to OpenAI:",
+        "[convert] Gemini conversion failed, falling back to FLUX:",
         e instanceof Error ? e.message : String(e),
       );
     }
-  } else if (hasOpenAI) {
-    console.info("[convert] GEMINI_API_KEY not set, using OpenAI only.");
+  } else if (hasFlux) {
+    console.info("[convert] GEMINI_API_KEY not set, using FLUX fallback only.");
   }
 
-  if (hasOpenAI) {
-    const result = await runLineartOpenAIFallback(imageUrl, dimensions);
-    return withNormalizedDimensions(result, "openai", width, height);
+  if (hasFlux) {
+    const result = await runLineartFluxFallback(imageUrl, dimensions);
+    return withNormalizedDimensions(result, "flux", width, height);
   }
 
   throw new Error(
-    "No conversion provider available. Set GEMINI_API_KEY or OPENAI_API_KEY.",
+    "No conversion provider available. Set GEMINI_API_KEY or REPLICATE_API_TOKEN.",
   );
 }

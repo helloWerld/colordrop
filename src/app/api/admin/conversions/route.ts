@@ -30,33 +30,30 @@ export async function GET(request: Request) {
     (sum, row) => sum + (row.provider_cost_cents ?? 0),
     0,
   );
-  const openAICostCents = conversions
-    .filter(
-      (row) =>
-        row.provider === "openai" && typeof row.provider_cost_cents === "number",
-    )
-    .reduce((sum, row) => sum + (row.provider_cost_cents ?? 0), 0);
-  const geminiCostCents = conversions
-    .filter(
-      (row) =>
-        row.provider === "gemini" && typeof row.provider_cost_cents === "number",
-    )
-    .reduce((sum, row) => sum + (row.provider_cost_cents ?? 0), 0);
+  const providerCounts = conversions.reduce<Record<string, number>>((acc, row) => {
+    const provider = row.provider ?? "unknown";
+    acc[provider] = (acc[provider] ?? 0) + 1;
+    return acc;
+  }, {});
+  const costByProviderCents = withCost.reduce<Record<string, number>>(
+    (acc, row) => {
+      const provider = row.provider ?? "unknown";
+      acc[provider] = (acc[provider] ?? 0) + (row.provider_cost_cents ?? 0);
+      return acc;
+    },
+    {},
+  );
 
   const summary = {
     total: conversions.length,
     failures: conversions.filter((row) => !!row.conversion_error).length,
-    gemini: conversions.filter((row) => row.provider === "gemini").length,
-    openai: conversions.filter((row) => row.provider === "openai").length,
+    providerCounts,
     totalCostCents,
     avgCostCents: withCost.length
       ? Math.round(totalCostCents / withCost.length)
       : null,
     missingCostCount: conversions.length - withCost.length,
-    costByProviderCents: {
-      gemini: geminiCostCents,
-      openai: openAICostCents,
-    },
+    costByProviderCents,
   };
 
   return NextResponse.json({ summary, conversions });

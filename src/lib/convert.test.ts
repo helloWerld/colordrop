@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runGeminiConversionMock = vi.fn();
-const runLineartOpenAIFallbackMock = vi.fn();
+const runLineartFluxFallbackMock = vi.fn();
 
 const { resizeLineartOutputToDataUrlMock } = vi.hoisted(() => ({
   resizeLineartOutputToDataUrlMock: vi.fn(
@@ -14,8 +14,8 @@ vi.mock("@/lib/gemini", () => ({
   runLineartConversionWithMetadata: runGeminiConversionMock,
 }));
 
-vi.mock("@/lib/openai-fallback", () => ({
-  runLineartOpenAIFallback: runLineartOpenAIFallbackMock,
+vi.mock("@/lib/flux-fallback", () => ({
+  runLineartFluxFallback: runLineartFluxFallbackMock,
 }));
 
 vi.mock("@/lib/resize-conversion-output", () => ({
@@ -41,7 +41,7 @@ describe("runLineartWithFallback", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete process.env.GEMINI_API_KEY;
-    delete process.env.OPENAI_API_KEY;
+    delete process.env.REPLICATE_API_TOKEN;
     delete process.env.IMAGE_CONVERSION_PROVIDER;
 
     vi.stubGlobal(
@@ -50,7 +50,7 @@ describe("runLineartWithFallback", () => {
         const url = typeof input === "string" ? input : input.url;
         if (url.includes("input.png")) {
           return Promise.resolve(
-            new Response(inputPng800x1000, {
+            new Response(new Uint8Array(inputPng800x1000), {
               status: 200,
               headers: { "content-type": "image/png" },
             }),
@@ -67,7 +67,7 @@ describe("runLineartWithFallback", () => {
 
   it("uses gemini when available and successful (auto)", async () => {
     process.env.GEMINI_API_KEY = "gemini-key";
-    process.env.OPENAI_API_KEY = "openai-key";
+    process.env.REPLICATE_API_TOKEN = "replicate-key";
     runGeminiConversionMock.mockResolvedValue({
       imageUrl: "https://example.com/gemini.png",
       provider: "gemini",
@@ -91,15 +91,15 @@ describe("runLineartWithFallback", () => {
       800,
       1000,
     );
-    expect(runLineartOpenAIFallbackMock).not.toHaveBeenCalled();
+    expect(runLineartFluxFallbackMock).not.toHaveBeenCalled();
   });
 
-  it("falls back to openai when gemini fails (auto)", async () => {
+  it("falls back to flux when gemini fails (auto)", async () => {
     process.env.GEMINI_API_KEY = "gemini-key";
-    process.env.OPENAI_API_KEY = "openai-key";
+    process.env.REPLICATE_API_TOKEN = "replicate-key";
     runGeminiConversionMock.mockRejectedValue(new Error("gemini failed"));
-    runLineartOpenAIFallbackMock.mockResolvedValue({
-      imageUrl: "https://example.com/openai.png",
+    runLineartFluxFallbackMock.mockResolvedValue({
+      imageUrl: "https://example.com/flux.png",
       providerCostCents: null,
       usageMetadata: null,
     });
@@ -107,30 +107,28 @@ describe("runLineartWithFallback", () => {
     const { runLineartWithFallback } = await import("@/lib/convert");
     const result = await runLineartWithFallback("https://example.com/input.png");
 
-    expect(result.provider).toBe("openai");
+    expect(result.provider).toBe("flux");
     expect(result.imageUrl).toBe(
-      "normalized:800x1000:https://example.com/openai.png",
+      "normalized:800x1000:https://example.com/flux.png",
     );
-    expect(runLineartOpenAIFallbackMock).toHaveBeenCalledWith(
+    expect(runLineartFluxFallbackMock).toHaveBeenCalledWith(
       "https://example.com/input.png",
       { width: 800, height: 1000 },
     );
-    expect(runLineartOpenAIFallbackMock).toHaveBeenCalledTimes(1);
+    expect(runLineartFluxFallbackMock).toHaveBeenCalledTimes(1);
   });
 
   it("throws when no provider is configured (auto)", async () => {
     const { runLineartWithFallback } = await import("@/lib/convert");
     await expect(
       runLineartWithFallback("https://example.com/input.png"),
-    ).rejects.toThrow("Set GEMINI_API_KEY or OPENAI_API_KEY");
+    ).rejects.toThrow("Set GEMINI_API_KEY or REPLICATE_API_TOKEN");
   });
 
-  it("uses openai only when IMAGE_CONVERSION_PROVIDER=openai", async () => {
-    process.env.IMAGE_CONVERSION_PROVIDER = "openai";
-    process.env.GEMINI_API_KEY = "gemini-key";
-    process.env.OPENAI_API_KEY = "openai-key";
-    runLineartOpenAIFallbackMock.mockResolvedValue({
-      imageUrl: "https://example.com/openai.png",
+  it("uses flux only when gemini is not configured (auto)", async () => {
+    process.env.REPLICATE_API_TOKEN = "replicate-key";
+    runLineartFluxFallbackMock.mockResolvedValue({
+      imageUrl: "https://example.com/flux.png",
       providerCostCents: null,
       usageMetadata: null,
     });
@@ -138,35 +136,36 @@ describe("runLineartWithFallback", () => {
     const { runLineartWithFallback } = await import("@/lib/convert");
     const result = await runLineartWithFallback("https://example.com/input.png");
 
-    expect(result.provider).toBe("openai");
+    expect(result.provider).toBe("flux");
     expect(runGeminiConversionMock).not.toHaveBeenCalled();
-    expect(runLineartOpenAIFallbackMock).toHaveBeenCalledTimes(1);
+    expect(runLineartFluxFallbackMock).toHaveBeenCalledTimes(1);
   });
 
-  it("does not fall back to openai when IMAGE_CONVERSION_PROVIDER=gemini and gemini fails", async () => {
+  it("does not fall back to flux when IMAGE_CONVERSION_PROVIDER=gemini and gemini fails", async () => {
     process.env.IMAGE_CONVERSION_PROVIDER = "gemini";
     process.env.GEMINI_API_KEY = "gemini-key";
-    process.env.OPENAI_API_KEY = "openai-key";
+    process.env.REPLICATE_API_TOKEN = "replicate-key";
     runGeminiConversionMock.mockRejectedValue(new Error("gemini failed"));
 
     const { runLineartWithFallback } = await import("@/lib/convert");
     await expect(
       runLineartWithFallback("https://example.com/input.png"),
     ).rejects.toThrow("gemini failed");
-    expect(runLineartOpenAIFallbackMock).not.toHaveBeenCalled();
+    expect(runLineartFluxFallbackMock).not.toHaveBeenCalled();
   });
 
   it("accepts case-insensitive IMAGE_CONVERSION_PROVIDER", async () => {
-    process.env.IMAGE_CONVERSION_PROVIDER = " OpenAI ";
-    process.env.OPENAI_API_KEY = "openai-key";
-    runLineartOpenAIFallbackMock.mockResolvedValue({
-      imageUrl: "https://example.com/openai.png",
-      providerCostCents: null,
-      usageMetadata: null,
+    process.env.IMAGE_CONVERSION_PROVIDER = " Gemini ";
+    process.env.GEMINI_API_KEY = "gemini-key";
+    runGeminiConversionMock.mockResolvedValue({
+      imageUrl: "https://example.com/gemini.png",
+      provider: "gemini",
+      providerCostCents: 7,
+      usageMetadata: { source: "gemini" },
     });
 
     const { runLineartWithFallback } = await import("@/lib/convert");
     await runLineartWithFallback("https://example.com/input.png");
-    expect(runGeminiConversionMock).not.toHaveBeenCalled();
+    expect(runGeminiConversionMock).toHaveBeenCalledTimes(1);
   });
 });

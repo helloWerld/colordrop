@@ -153,7 +153,7 @@ export default async function DashboardPage() {
             muted
             loop
             autoPlay
-            aria-label="Sample ColorDrop book"
+            aria-label="Design a coloring book from your photos"
           />
         </Link>
         <Link
@@ -173,7 +173,7 @@ export default async function DashboardPage() {
             muted
             loop
             autoPlay
-            aria-label="Sample ColorDrop book"
+            aria-label="Convert a single photo and print it out"
           />
         </Link>
       </div>

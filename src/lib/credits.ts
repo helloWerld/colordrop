@@ -6,20 +6,34 @@ export type DeductResult =
   | { ok: true; creditValueCents: null; bucketUsed: BucketUsed }
   | { ok: false; code: "INSUFFICIENT_CREDITS" };
 
+export type CreditBalance = {
+  free_remaining: number;
+  paid_credits: number;
+  total: number;
+};
+
 /**
  * Check if user has any credits (free or paid).
  */
 export async function hasCredits(userId: string): Promise<boolean> {
+  const balance = await getCreditBalance(userId);
+  return balance.total > 0;
+}
+
+export async function getCreditBalance(userId: string): Promise<CreditBalance> {
   const supabase = createServerSupabaseClient();
   const { data } = await supabase
     .from("user_profiles")
     .select("free_conversions_remaining, paid_credits")
     .eq("user_id", userId)
     .single();
-  if (!data) return false;
-  const total =
-    (data.free_conversions_remaining ?? 0) + (data.paid_credits ?? 0);
-  return total > 0;
+  const free = data?.free_conversions_remaining ?? 0;
+  const paid = data?.paid_credits ?? 0;
+  return {
+    free_remaining: free,
+    paid_credits: paid,
+    total: free + paid,
+  };
 }
 
 /**

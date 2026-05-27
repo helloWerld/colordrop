@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getConversionProviderConfig } from "@/lib/conversion-provider-config";
 
 describe("getConversionProviderConfig", () => {
-  it("fails in production when OPENAI_API_KEY is missing (auto mode)", () => {
+  it("fails in production when REPLICATE_API_TOKEN is missing (auto mode)", () => {
     const result = getConversionProviderConfig({
       NODE_ENV: "production",
       GEMINI_API_KEY: "gemini-only",
@@ -11,14 +11,16 @@ describe("getConversionProviderConfig", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.status).toBe(503);
-      expect(result.error).toContain("OPENAI_API_KEY is required in production");
+      expect(result.error).toContain(
+        "REPLICATE_API_TOKEN is required in production",
+      );
     }
   });
 
-  it("passes in production when OPENAI_API_KEY is set (auto)", () => {
+  it("passes in production when REPLICATE_API_TOKEN is set (auto)", () => {
     const result = getConversionProviderConfig({
       NODE_ENV: "production",
-      OPENAI_API_KEY: "openai-key",
+      REPLICATE_API_TOKEN: "replicate-key",
     });
 
     expect(result.ok).toBe(true);
@@ -40,7 +42,7 @@ describe("getConversionProviderConfig", () => {
     const result = getConversionProviderConfig({
       NODE_ENV: "production",
       IMAGE_CONVERSION_PROVIDER: "gemini",
-      OPENAI_API_KEY: "openai-key",
+      REPLICATE_API_TOKEN: "replicate-key",
     });
 
     expect(result.ok).toBe(false);
@@ -54,7 +56,7 @@ describe("getConversionProviderConfig", () => {
       NODE_ENV: "development",
       IMAGE_CONVERSION_PROVIDER: "banana",
       GEMINI_API_KEY: "g",
-      OPENAI_API_KEY: "o",
+      REPLICATE_API_TOKEN: "r",
     });
 
     expect(result.ok).toBe(false);
@@ -68,20 +70,7 @@ describe("getConversionProviderConfig", () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toContain("Set GEMINI_API_KEY or OPENAI_API_KEY");
-    }
-  });
-
-  it("fails in development with openai mode when OPENAI_API_KEY is missing", () => {
-    const result = getConversionProviderConfig({
-      NODE_ENV: "development",
-      IMAGE_CONVERSION_PROVIDER: "openai",
-      GEMINI_API_KEY: "gemini-key",
-    });
-
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error).toContain("OPENAI_API_KEY is required");
+      expect(result.error).toContain("Set GEMINI_API_KEY or REPLICATE_API_TOKEN");
     }
   });
 });

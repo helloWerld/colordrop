@@ -10,6 +10,30 @@ import {
   type TrimSizeId,
 } from "@/lib/book-products";
 
+export async function GET() {
+  const { userId } = await auth();
+  if (!userId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const supabase = createServerSupabaseClient();
+  const { data: books, error } = await supabase
+    .from("books")
+    .select("id, title, page_count, page_tier, status, updated_at, created_at")
+    .eq("user_id", userId)
+    .order("updated_at", { ascending: false });
+
+  if (error) {
+    console.error("books GET", error);
+    return NextResponse.json(
+      { error: "Failed to load books" },
+      { status: 500 },
+    );
+  }
+
+  return NextResponse.json({ books: books ?? [] });
+}
+
 export async function POST(request: Request) {
   const { userId } = await auth();
   if (!userId) {

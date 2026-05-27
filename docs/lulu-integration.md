@@ -33,6 +33,17 @@ When changing bindings, trims, or paper options:
 
 `createPrintJob` in `lulu.ts` follows the API’s `printable_normalization` pattern (interior + cover `source_url`, `pod_package_id` inside normalization). Cross-check the OpenAPI spec if Lulu announces schema changes.
 
+## Webhooks
+
+Lulu `PRINT_JOB_STATUS_CHANGED` submissions are handled by [`src/app/api/webhooks/lulu/route.ts`](../src/app/api/webhooks/lulu/route.ts). Register the webhook URL in the active Lulu environment and confirm it remains active:
+
+- Production: `https://<your-domain>/api/webhooks/lulu`
+- Topic: `PRINT_JOB_STATUS_CHANGED`
+- Signature header: `Lulu-HMAC-SHA256`
+- HMAC secret: set `LULU_WEBHOOK_SECRET` to the Lulu API/account secret used to sign webhook submissions.
+
+The route verifies the raw request body before parsing JSON, then unwraps Lulu’s documented `{ topic, data }` payload. Shipped tracking can arrive under `tracking_info` or `line_item_statuses[].messages`.
+
 ## PDF URLs for print jobs
 
 Interior and cover PDFs live in the private **`pdfs`** bucket. At fulfillment time, [`src/lib/lulu-print-job-retry.ts`](../src/lib/lulu-print-job-retry.ts) calls `createSignedUrl` with **`SIGNED_URL_TTL_SEC`** (currently **7 days**) so Lulu can download files even if normalization is queued. URLs are **regenerated before each** `createPrintJob` attempt so retries do not reuse an expired link. Lulu requires URLs to be accessible when they fetch ([invalid URL rejection](https://help.api.lulu.com/en/support/solutions/articles/64000306380-why-has-my-print-job-been-rejected-)); they do not document a minimum TTL, so this TTL is a conservative default.

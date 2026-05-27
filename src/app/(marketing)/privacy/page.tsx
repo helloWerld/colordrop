@@ -27,14 +27,14 @@ export default function PrivacyPage() {
         <section>
           <h2 className="font-heading text-lg font-semibold">2. How we use your data</h2>
           <p>
-            We use your data to provide the service: creating and storing your books, converting images (via Gemini and OpenAI), processing payments (Stripe), and fulfilling orders (printing and shipping via Lulu). We send transactional emails (order confirmation, shipping notification) via Resend.
+            We use your data to provide the service: creating and storing your books, converting images (via Gemini and Replicate/FLUX), processing payments (Stripe), and fulfilling orders (printing and shipping via Lulu). We send transactional emails (order confirmation, shipping notification) via Resend.
           </p>
         </section>
 
         <section>
           <h2 className="font-heading text-lg font-semibold">3. Sharing</h2>
           <p>
-            We share data only as needed: (1) <strong>Lulu</strong> — shipping address and contact info to print and ship your book. (2) <strong>Stripe</strong> — payment and billing data for processing. (3) <strong>Google Gemini / OpenAI</strong> — images for AI conversion (processed according to their policies). (4) <strong>Clerk</strong> — for authentication. (5) <strong>Supabase</strong> — for database and file storage. (6) <strong>Resend</strong> — email address for transactional emails (order confirmation, shipping notifications). We do not sell your personal data.
+            We share data only as needed: (1) <strong>Lulu</strong> — shipping address and contact info to print and ship your book. (2) <strong>Stripe</strong> — payment and billing data for processing. (3) <strong>Google Gemini / Replicate</strong> — images for AI conversion (processed according to their policies). (4) <strong>Clerk</strong> — for authentication. (5) <strong>Supabase</strong> — for database and file storage. (6) <strong>Resend</strong> — email address for transactional emails (order confirmation, shipping notifications). We do not sell your personal data.
           </p>
         </section>
 

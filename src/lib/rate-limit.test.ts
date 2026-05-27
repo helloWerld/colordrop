@@ -32,4 +32,14 @@ describe("rate-limit in-memory", () => {
     expect(blocked.ok).toBe(false);
     expect(blocked.retryAfter).toBeGreaterThan(0);
   });
+
+  it("reserves multiple conversions as a batch", async () => {
+    const { checkConversionLimit } = await import("./rate-limit");
+    expect(checkConversionLimit("user-d", 10).ok).toBe(true);
+    expect(checkConversionLimit("user-d", 10).ok).toBe(true);
+
+    const blocked = checkConversionLimit("user-d", 1);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.retryAfter).toBeGreaterThan(0);
+  });
 });

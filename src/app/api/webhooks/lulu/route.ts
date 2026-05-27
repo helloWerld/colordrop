@@ -7,13 +7,28 @@ import { getEmailForUserId, sendShippingNotification } from "@/lib/email";
 import { logIntegrationEvent } from "@/lib/integration-events";
 
 type LuluWebhookBody = {
+  topic?: string;
+  data?: LuluWebhookPrintJob;
+} & LuluWebhookPrintJob;
+
+type LuluWebhookPrintJob = {
   print_job_id?: number;
   id?: number;
   external_id?: string;
   status?: string | { name?: string };
   name?: string;
   message?: string;
-  tracking_info?: { tracking_id?: string; tracking_url?: string; tracking_number?: string }[] | { tracking_id?: string; tracking_url?: string };
+  tracking_info?:
+    | { tracking_id?: string; tracking_url?: string; tracking_number?: string }[]
+    | { tracking_id?: string; tracking_url?: string; tracking_number?: string };
+  line_item_statuses?: Array<{
+    messages?: {
+      tracking_id?: string;
+      tracking_number?: string;
+      tracking_url?: string;
+      tracking_urls?: string[];
+    };
+  }>;
 };
 
 /**
@@ -43,6 +58,7 @@ export async function POST(request: Request) {
   if (secret) {
     const headersList = await headers();
     const sig =
+      headersList.get("Lulu-HMAC-SHA256") ??
       headersList.get("x-lulu-signature") ??
       headersList.get("x-hub-signature-256");
     if (!sig || !verifyLuluHmac(raw, secret, sig)) {
@@ -50,7 +66,16 @@ export async function POST(request: Request) {
     }
   }
 
-  const printJobId = body.print_job_id ?? body.id;
+  if (body.topic && body.topic !== "PRINT_JOB_STATUS_CHANGED") {
+    return NextResponse.json({ received: true });
+  }
+
+  const printJob = body.topic === "PRINT_JOB_STATUS_CHANGED" ? body.data : body;
+  if (!printJob || typeof printJob !== "object") {
+    return NextResponse.json({ error: "Missing print job data" }, { status: 400 });
+  }
+
+  const printJobId = printJob.print_job_id ?? printJob.id;
   if (!printJobId) {
     return NextResponse.json({ error: "Missing print_job_id" }, { status: 400 });
   }
@@ -63,7 +88,7 @@ export async function POST(request: Request) {
       severity: "info",
       status: "received",
       luluPrintJobId: Number(printJobId),
-      payload: { external_id: body.external_id ?? null },
+      payload: { external_id: printJob.external_id ?? null },
     },
     supabase,
   );
@@ -75,11 +100,11 @@ export async function POST(request: Request) {
   const order = orders?.[0];
   if (!order) {
     const status = await getPrintJobStatus(Number(printJobId));
-    if (status && body.external_id) {
+    if (status && printJob.external_id) {
       const { data: byExternal } = await supabase
         .from("orders")
         .select("id")
-        .eq("id", body.external_id)
+        .eq("id", printJob.external_id)
         .single();
       if (byExternal?.id) {
         await updateOrderFromLuluStatus(supabase, byExternal.id, status);
@@ -88,20 +113,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ received: true });
   }
 
-  const statusObj = body.status;
+  const statusObj = printJob.status;
   const statusName =
     typeof statusObj === "object" && statusObj?.name
       ? statusObj.name
       : typeof statusObj === "string"
         ? statusObj
-        : body.name ?? order.lulu_status ?? "";
-  const trackingInfo = body.tracking_info;
-  const tracking = Array.isArray(trackingInfo) ? trackingInfo[0] : trackingInfo;
-  const trackingId =
-    typeof tracking === "object"
-      ? (tracking?.tracking_id ?? (tracking as { tracking_number?: string } | undefined)?.tracking_number)
-      : undefined;
-  const trackingUrl = typeof tracking === "object" ? tracking?.tracking_url : undefined;
+        : printJob.name ?? order.lulu_status ?? "";
+  const { trackingId, trackingUrl } = getLuluTracking(printJob);
 
   const becameShipped = statusName === "SHIPPED" || statusName === "IN_TRANSIT";
   await updateOrderFromLuluStatus(supabase, order.id, {
@@ -165,11 +184,41 @@ async function updateOrderFromLuluStatus(
   await supabase.from("orders").update(updates).eq("id", orderId);
 }
 
+function getLuluTracking(printJob: LuluWebhookPrintJob): {
+  trackingId?: string;
+  trackingUrl?: string;
+} {
+  const trackingInfo = printJob.tracking_info;
+  const tracking = Array.isArray(trackingInfo) ? trackingInfo[0] : trackingInfo;
+  const trackingId =
+    typeof tracking === "object"
+      ? (tracking?.tracking_id ?? tracking?.tracking_number)
+      : undefined;
+  const trackingUrl = typeof tracking === "object" ? tracking?.tracking_url : undefined;
+  if (trackingId || trackingUrl) {
+    return { trackingId, trackingUrl };
+  }
+
+  const lineItemMessages = printJob.line_item_statuses?.find(
+    (lineItem) => lineItem.messages,
+  )?.messages;
+  return {
+    trackingId:
+      lineItemMessages?.tracking_id ?? lineItemMessages?.tracking_number,
+    trackingUrl:
+      lineItemMessages?.tracking_url ?? lineItemMessages?.tracking_urls?.[0],
+  };
+}
+
 function verifyLuluHmac(payload: string, secret: string, signature: string): boolean {
   try {
-    const expected = "sha256=" + createHmac("sha256", secret).update(payload).digest("hex");
-    if (signature.length !== expected.length) return false;
-    return timingSafeEqual(Buffer.from(signature, "utf8"), Buffer.from(expected, "utf8"));
+    const actual = signature.trim();
+    const expectedHex = createHmac("sha256", secret).update(payload).digest("hex");
+    const candidates = [expectedHex, `sha256=${expectedHex}`];
+    return candidates.some((expected) => {
+      if (actual.length !== expected.length) return false;
+      return timingSafeEqual(Buffer.from(actual, "utf8"), Buffer.from(expected, "utf8"));
+    });
   } catch {
     return false;
   }

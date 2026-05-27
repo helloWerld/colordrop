@@ -9,10 +9,9 @@ import {
 import {
   Crop,
   Eye,
-  Image,
+  Image as ImageIcon,
   Info,
   Pencil,
-  PencilLine,
   Save,
   Trash,
   Upload,
@@ -65,6 +64,31 @@ type Book = {
 };
 
 type ConversionStep = "uploading" | "processing" | "preparing";
+type BookUploadImage = {
+  id: string;
+  file: File;
+  previewUrl: string;
+  uploadStatus: "waiting" | "uploading" | "uploaded" | "failed";
+  error?: string;
+};
+type BatchStatus = "pending" | "processing" | "completed" | "partial" | "failed";
+type ConversionBatch = {
+  id: string;
+  status: BatchStatus;
+  total_count: number;
+  completed_count: number;
+  failed_count: number;
+};
+type ConversionBatchItem = {
+  id: string;
+  item_index: number;
+  status: "pending" | "processing" | "completed" | "failed";
+  saved_conversion_id: string | null;
+  outline_url: string | null;
+  error_message: string | null;
+};
+const MAX_BATCH_IMAGES = 10;
+const BOOK_BATCH_STORAGE_PREFIX = "colordrop.bookConversionBatchId.";
 
 export function BookEditorClient({
   bookId,
@@ -81,8 +105,7 @@ export function BookEditorClient({
   const [cover, setCover] = useState(initialCover);
   const [bookTitle, setBookTitle] = useState(initialBook.title?.trim() ?? "");
   const [credits, setCredits] = useState<Credits | null>(null);
-  const [previewFile, setPreviewFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [uploadImages, setUploadImages] = useState<BookUploadImage[]>([]);
   const [convertError, setConvertError] = useState<string | null>(null);
   const [isConverting, setIsConverting] = useState(false);
   const [conversionStep, setConversionStep] = useState<ConversionStep | null>(
@@ -99,7 +122,20 @@ export function BookEditorClient({
   const [savedPageUrls, setSavedPageUrls] = useState<Record<string, string>>(
     {},
   );
-  const [addingSavedId, setAddingSavedId] = useState<string | null>(null);
+  const [selectedSavedIds, setSelectedSavedIds] = useState<string[]>([]);
+  const [addingSaved, setAddingSaved] = useState(false);
+  const [conversionBatch, setConversionBatch] =
+    useState<ConversionBatch | null>(null);
+  const [conversionBatchItems, setConversionBatchItems] = useState<
+    ConversionBatchItem[]
+  >([]);
+  const [selectedBatchConversionIds, setSelectedBatchConversionIds] = useState<
+    string[]
+  >([]);
+  const [convertedModalOpen, setConvertedModalOpen] = useState(false);
+  const processingBatchRef = useRef(false);
+  const resumedBatchRef = useRef(false);
+  const uploadImagesRef = useRef<BookUploadImage[]>([]);
   const [removePageId, setRemovePageId] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [estimatedPrintingCents, setEstimatedPrintingCents] = useState<
@@ -129,22 +165,25 @@ export function BookEditorClient({
   }, [fetchCredits]);
 
   useEffect(() => {
+    uploadImagesRef.current = uploadImages;
+  }, [uploadImages]);
+
+  useEffect(() => {
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      uploadImagesRef.current.forEach((image) =>
+        URL.revokeObjectURL(image.previewUrl),
+      );
       if (preparingTimeoutRef.current)
         clearTimeout(preparingTimeoutRef.current);
     };
-  }, [previewUrl]);
+  }, []);
 
   const clearPreview = useCallback(() => {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
-    }
-    setPreviewFile(null);
+    uploadImages.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+    setUploadImages([]);
     setConvertError(null);
     setUploadConsentPage(false);
-  }, [previewUrl]);
+  }, [uploadImages]);
 
   const fetchPrice = useCallback(async () => {
     setPriceError(null);
@@ -189,13 +228,22 @@ export function BookEditorClient({
     });
   }, [addFromSavedOpen, savedList, savedPageUrls]);
 
-  const addPageFromSaved = async (savedId: string) => {
-    setAddingSavedId(savedId);
+  const pageTier = initialBook.page_tier ?? 24;
+  const totalCredits =
+    credits != null ? credits.free_remaining + credits.paid_credits : 0;
+  const remainingSlots = Math.max(0, pageTier - pages.length);
+  const completedBatchItems = conversionBatchItems.filter(
+    (item) => item.status === "completed" && item.saved_conversion_id,
+  );
+
+  const addPagesFromSaved = async (savedIds: string[]) => {
+    if (savedIds.length === 0) return;
+    setAddingSaved(true);
     try {
       const res = await fetch(`/api/books/${bookId}/pages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ saved_conversion_id: savedId }),
+        body: JSON.stringify({ saved_conversion_ids: savedIds }),
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -203,48 +251,136 @@ export function BookEditorClient({
         return;
       }
       const data = await res.json();
+      const addedPages: Page[] = Array.isArray(data.pages)
+        ? data.pages
+        : data.page
+          ? [data.page]
+          : [];
       setPages((prev) => [
         ...prev,
-        {
-          ...data.page,
+        ...addedPages.map((page) => ({
+          ...page,
           conversion_status: "completed",
-          outline_url: data.page?.outline_url ?? null,
-        },
+          outline_url: page.outline_url ?? null,
+        })),
       ]);
       setAddFromSavedOpen(false);
+      setConvertedModalOpen(false);
+      setSelectedSavedIds([]);
+      setSelectedBatchConversionIds([]);
+      localStorage.removeItem(`${BOOK_BATCH_STORAGE_PREFIX}${bookId}`);
       fetchPrice();
     } finally {
-      setAddingSavedId(null);
+      setAddingSaved(false);
     }
   };
 
-  const pageTier = initialBook.page_tier ?? 24;
-
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    if (!fileList?.length) return;
-    const file = fileList[0];
-    if (pages.length >= pageTier) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (!files.length) return;
+    if (remainingSlots === 0) {
       alert(
         `This book has a maximum of ${pageTier} pages. Remove a page to add another.`,
       );
-      e.target.value = "";
       return;
     }
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+    uploadImages.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+    const maxSelectable = Math.min(
+      MAX_BATCH_IMAGES,
+      remainingSlots,
+      credits == null ? MAX_BATCH_IMAGES : totalCredits,
+    );
+    const selected = files.slice(0, maxSelectable);
+    setUploadImages(
+      selected.map((file) => ({
+        id: crypto.randomUUID(),
+        file,
+        previewUrl: URL.createObjectURL(file),
+        uploadStatus: "waiting",
+      })),
+    );
     setConvertError(null);
+    setConversionBatch(null);
+    setConversionBatchItems([]);
+    setSelectedBatchConversionIds([]);
     setUploadConsentPage(false);
-    e.target.value = "";
+    if (files.length > maxSelectable) {
+      setConvertError(
+        `Selected ${selected.length} image${selected.length === 1 ? "" : "s"} based on the batch, credit, and remaining page limits.`,
+      );
+    }
   };
 
-  const totalCredits =
-    credits != null ? credits.free_remaining + credits.paid_credits : 0;
+  const loadBatch = useCallback(async (batchId: string) => {
+    const res = await fetch(`/api/conversion-batches/${batchId}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const nextBatch = (data.batch ?? null) as ConversionBatch | null;
+    const nextItems = (data.items ?? []) as ConversionBatchItem[];
+    setConversionBatch(nextBatch);
+    setConversionBatchItems(nextItems);
+    return { batch: nextBatch, items: nextItems };
+  }, []);
+
+  const processBatch = useCallback(
+    async (batchId: string) => {
+      if (processingBatchRef.current) return;
+      processingBatchRef.current = true;
+      try {
+        while (true) {
+          const current = await loadBatch(batchId);
+          if (
+            !current?.batch ||
+            ["completed", "partial", "failed"].includes(current.batch.status)
+          ) {
+            break;
+          }
+          const res = await fetch(`/api/conversion-batches/${batchId}/process`, {
+            method: "POST",
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error ?? "Conversion failed");
+          }
+        }
+        await loadBatch(batchId);
+        await fetchCredits();
+      } finally {
+        processingBatchRef.current = false;
+      }
+    },
+    [fetchCredits, loadBatch],
+  );
+
+  useEffect(() => {
+    if (resumedBatchRef.current) return;
+    resumedBatchRef.current = true;
+    const batchId = localStorage.getItem(`${BOOK_BATCH_STORAGE_PREFIX}${bookId}`);
+    if (!batchId) return;
+
+    void loadBatch(batchId).then(async (loaded) => {
+      if (!loaded?.batch) return;
+      if (!["completed", "partial", "failed"].includes(loaded.batch.status)) {
+        await processBatch(batchId);
+      }
+      const latest = await loadBatch(batchId);
+      const completedIds = (latest?.items ?? [])
+        .filter((item) => item.status === "completed" && item.saved_conversion_id)
+        .map((item) => item.saved_conversion_id as string);
+      setSelectedBatchConversionIds(completedIds.slice(0, remainingSlots));
+      setConvertedModalOpen(true);
+    });
+  }, [bookId, loadBatch, processBatch, remainingSlots]);
 
   const handleStartConvert = async () => {
-    if (!previewFile || isConverting || totalCredits === 0) return;
-    if (pages.length >= pageTier) return;
+    if (uploadImages.length === 0 || isConverting || totalCredits === 0) return;
+    if (uploadImages.length > remainingSlots) {
+      setConvertError(
+        `This book has room for ${remainingSlots} more image${remainingSlots === 1 ? "" : "s"}.`,
+      );
+      return;
+    }
     if (!uploadConsentPage) {
       setConvertError("Please confirm the upload agreement before converting.");
       return;
@@ -260,17 +396,41 @@ export function BookEditorClient({
     }
 
     try {
-      const formData = new FormData();
-      formData.append("file", previewFile);
-      const uploadRes = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
-      if (!uploadRes.ok) {
-        const errData = await uploadRes.json().catch(() => ({}));
-        throw new Error(errData.error ?? "Upload failed");
+      const storagePaths: string[] = [];
+      for (const image of uploadImages) {
+        setUploadImages((prev) =>
+          prev.map((item) =>
+            item.id === image.id
+              ? { ...item, uploadStatus: "uploading", error: undefined }
+              : item,
+          ),
+        );
+        const formData = new FormData();
+        formData.append("file", image.file);
+        const uploadRes = await fetch("/api/upload", {
+          method: "POST",
+          body: formData,
+        });
+        if (!uploadRes.ok) {
+          const errData = await uploadRes.json().catch(() => ({}));
+          const message = errData.error ?? "Upload failed";
+          setUploadImages((prev) =>
+            prev.map((item) =>
+              item.id === image.id
+                ? { ...item, uploadStatus: "failed", error: message }
+                : item,
+            ),
+          );
+          throw new Error(message);
+        }
+        const { path } = await uploadRes.json();
+        storagePaths.push(path);
+        setUploadImages((prev) =>
+          prev.map((item) =>
+            item.id === image.id ? { ...item, uploadStatus: "uploaded" } : item,
+          ),
+        );
       }
-      const { path } = await uploadRes.json();
 
       setConversionStep("processing");
       preparingTimeoutRef.current = setTimeout(() => {
@@ -278,11 +438,11 @@ export function BookEditorClient({
         preparingTimeoutRef.current = null;
       }, 2500);
 
-      const convertRes = await fetch("/api/pages/convert", {
+      const convertRes = await fetch("/api/conversion-batches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          storage_path: path,
+          storage_paths: storagePaths,
           conversion_context: "book",
           book_id: bookId,
         }),
@@ -294,7 +454,8 @@ export function BookEditorClient({
       }
 
       if (convertRes.status === 402) {
-        alert("No credits left. Buy more credits.");
+        const errData = await convertRes.json().catch(() => ({}));
+        alert(errData.message ?? "No credits left. Buy more credits.");
         fetchCredits();
         clearPreview();
         setIsConverting(false);
@@ -307,11 +468,22 @@ export function BookEditorClient({
         return;
       }
 
-      const bookRes = await fetch(`/api/books/${bookId}`);
-      const bookData = await bookRes.json();
-      setPages(bookData.pages ?? []);
-      if (bookData.cover) setCover(bookData.cover);
-      fetchPrice();
+      const batchData = await convertRes.json();
+      const batchId = batchData.batch?.id;
+      if (typeof batchId !== "string") {
+        throw new Error("Invalid batch response");
+      }
+      localStorage.setItem(`${BOOK_BATCH_STORAGE_PREFIX}${bookId}`, batchId);
+      setConversionBatch(batchData.batch);
+      await processBatch(batchId);
+      const latest = await loadBatch(batchId);
+      const completedIds = (latest?.items ?? [])
+        .filter((item) => item.status === "completed" && item.saved_conversion_id)
+        .map((item) => item.saved_conversion_id as string);
+      if (completedIds.length > 0) {
+        setSelectedBatchConversionIds(completedIds.slice(0, remainingSlots));
+      }
+      if (latest?.batch) setConvertedModalOpen(true);
       fetchCredits();
       clearPreview();
     } catch (err) {
@@ -766,34 +938,50 @@ export function BookEditorClient({
                 to convert more images.
               </p>
             )}
-            {!previewFile ? (
+            {uploadImages.length === 0 ? (
               <label
                 className={`flex flex-row justify-center items-center gap-2 cursor-pointer rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed ${
                   isConverting ? "pointer-events-none opacity-50" : ""
                 }`}
               >
-                <Image className="h-4 w-4" />
-                Select image
+                <ImageIcon className="h-4 w-4" />
+                Select up to {Math.min(MAX_BATCH_IMAGES, remainingSlots)} images
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   className="hidden"
                   disabled={isConverting || pages.length >= pageTier}
+                  multiple
                   onChange={handleFileSelect}
                 />
               </label>
             ) : (
               <div className="w-full lg:max-w-3xl h-fit rounded-xl border border-border bg-muted/20 p-4">
                 <p className="text-sm font-medium text-foreground">
-                  Image preview
+                  Image previews
                 </p>
-                {previewUrl && (
-                  <img
-                    src={previewUrl}
-                    alt="Preview"
-                    className="mt-2 aspect-square h-fit w-full rounded-lg border border-border object-cover"
-                  />
-                )}
+                <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {uploadImages.map((image, index) => (
+                    <div
+                      key={image.id}
+                      className="rounded-lg border border-border bg-background p-2"
+                    >
+                      <img
+                        src={image.previewUrl}
+                        alt={`Preview ${index + 1}`}
+                        className="aspect-square w-full rounded-md object-cover"
+                      />
+                      <p className="mt-1 text-xs capitalize text-muted-foreground">
+                        {image.uploadStatus}
+                      </p>
+                      {image.error && (
+                        <p className="mt-1 text-xs text-destructive">
+                          {image.error}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
                 {isConverting ? (
                   <div className="mt-4 rounded-lg border border-border bg-background p-4">
                     <div className="flex items-center gap-3">
@@ -822,7 +1010,8 @@ export function BookEditorClient({
                 ) : (
                   <>
                     <p className="mt-2 text-sm text-amber-600 dark:text-amber-500">
-                      This conversion uses 1 credit.
+                      This batch uses {uploadImages.length} credit
+                      {uploadImages.length === 1 ? "" : "s"}.
                     </p>
                     {convertError && (
                       <p className="mt-1 text-sm text-destructive">
@@ -844,12 +1033,13 @@ export function BookEditorClient({
                         disabled={
                           totalCredits === 0 ||
                           pages.length >= pageTier ||
-                          !uploadConsentPage
+                          !uploadConsentPage ||
+                          uploadImages.length === 0
                         }
                         className="rounded-lg flex flex-1 flex-row justify-center items-center gap-2 bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 whitespace-nowrap"
                       >
                         <Pencil className="h-4 w-4" />
-                        Convert to Coloring Book Page
+                        Convert to Coloring Book Pages
                       </button>
                       <button
                         type="button"
@@ -857,7 +1047,7 @@ export function BookEditorClient({
                         className="rounded-lg flex flex-row justify-center items-center gap-2 border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted/50 whitespace-nowrap"
                       >
                         <Upload className="h-4 w-4" />
-                        Choose a Different Image
+                        Choose Different Images
                       </button>
                     </div>
                   </>
@@ -878,15 +1068,35 @@ export function BookEditorClient({
 
       {addFromSavedOpen && (
         <div className="rounded-2xl border border-border bg-card p-6 max-w-3xl w-full relative">
-          <h3 className="font-heading font-semibold">Choose a saved page</h3>
+          <h3 className="font-heading font-semibold">Choose saved pages</h3>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Select up to {remainingSlots} saved page
+            {remainingSlots === 1 ? "" : "s"} to add to this book.
+          </p>
           <div className="mt-4 grid grid-cols-3 gap-4">
             {savedList.map((c) => (
               <button
                 key={c.id}
                 type="button"
-                onClick={() => addPageFromSaved(c.id)}
-                disabled={addingSavedId !== null}
-                className="aspect-square flex flex-col rounded-lg border border-border bg-muted/20 overflow-hidden hover:bg-muted/50 disabled:opacity-50 disabled:pointer-events-none"
+                onClick={() => {
+                  setSelectedSavedIds((prev) => {
+                    if (prev.includes(c.id)) {
+                      return prev.filter((id) => id !== c.id);
+                    }
+                    if (prev.length >= remainingSlots) return prev;
+                    return [...prev, c.id];
+                  });
+                }}
+                disabled={
+                  addingSaved ||
+                  (!selectedSavedIds.includes(c.id) &&
+                    selectedSavedIds.length >= remainingSlots)
+                }
+                className={`aspect-square flex flex-col rounded-lg border bg-muted/20 overflow-hidden hover:bg-muted/50 disabled:opacity-50 disabled:pointer-events-none ${
+                  selectedSavedIds.includes(c.id)
+                    ? "border-primary ring-2 ring-primary/30"
+                    : "border-border"
+                }`}
               >
                 <div className="flex-1 min-h-0 w-full relative">
                   {savedPageUrls[c.id] ? (
@@ -902,18 +1112,167 @@ export function BookEditorClient({
                   )}
                 </div>
                 <span className="p-2 text-sm font-medium">
-                  {addingSavedId === c.id ? "Adding…" : "Add"}
+                  {selectedSavedIds.includes(c.id) ? "Selected" : "Select"}
                 </span>
               </button>
             ))}
           </div>
+          {savedList.length === 0 && (
+            <p className="mt-4 text-sm text-muted-foreground">
+              No saved pages yet.
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedSavedIds(
+                  savedList.slice(0, remainingSlots).map((item) => item.id),
+                )
+              }
+              disabled={addingSaved || savedList.length === 0}
+              className="rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
+            >
+              Select all visible
+            </button>
+            <button
+              type="button"
+              onClick={() => addPagesFromSaved(selectedSavedIds)}
+              disabled={addingSaved || selectedSavedIds.length === 0}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              {addingSaved
+                ? "Adding…"
+                : `Add ${selectedSavedIds.length || ""} selected`}
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => setAddFromSavedOpen(false)}
+            onClick={() => {
+              setAddFromSavedOpen(false);
+              setSelectedSavedIds([]);
+            }}
             className="absolute top-2 right-6 mt-4 text-sm text-muted-foreground hover:underline"
           >
             Close
           </button>
+        </div>
+      )}
+
+      {convertedModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="font-heading text-lg font-semibold text-foreground">
+                  Add converted pages to your book
+                </h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {conversionBatch?.completed_count ?? completedBatchItems.length}{" "}
+                  converted, {conversionBatch?.failed_count ?? 0} failed. Select
+                  as many as you want to add now.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConvertedModalOpen(false)}
+                className="text-sm text-muted-foreground hover:underline"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {conversionBatchItems.map((item, index) => {
+                const savedId = item.saved_conversion_id;
+                const selected =
+                  savedId != null &&
+                  selectedBatchConversionIds.includes(savedId);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (!savedId) return;
+                      setSelectedBatchConversionIds((prev) => {
+                        if (prev.includes(savedId)) {
+                          return prev.filter((id) => id !== savedId);
+                        }
+                        if (prev.length >= remainingSlots) return prev;
+                        return [...prev, savedId];
+                      });
+                    }}
+                    disabled={
+                      addingSaved ||
+                      item.status !== "completed" ||
+                      !savedId ||
+                      (!selected &&
+                        selectedBatchConversionIds.length >= remainingSlots)
+                    }
+                    className={`overflow-hidden rounded-2xl border bg-muted/20 text-left disabled:opacity-50 ${
+                      selected
+                        ? "border-primary ring-2 ring-primary/30"
+                        : "border-border"
+                    }`}
+                  >
+                    <div className="aspect-square bg-background">
+                      {item.outline_url ? (
+                        <img
+                          src={item.outline_url}
+                          alt={`Converted page ${index + 1}`}
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <div className="flex h-full items-center justify-center px-4 text-center text-sm text-muted-foreground">
+                          {item.status === "failed"
+                            ? "Conversion failed"
+                            : "Processing…"}
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-3">
+                      <p className="text-sm font-medium capitalize text-foreground">
+                        {selected ? "Selected" : item.status}
+                      </p>
+                      {item.error_message && (
+                        <p className="mt-1 text-xs text-destructive">
+                          {item.error_message}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedBatchConversionIds(
+                    completedBatchItems
+                      .map((item) => item.saved_conversion_id)
+                      .filter((id): id is string => typeof id === "string")
+                      .slice(0, remainingSlots),
+                  )
+                }
+                disabled={addingSaved || completedBatchItems.length === 0}
+                className="rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
+              >
+                Select all converted
+              </button>
+              <button
+                type="button"
+                onClick={() => addPagesFromSaved(selectedBatchConversionIds)}
+                disabled={addingSaved || selectedBatchConversionIds.length === 0}
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {addingSaved
+                  ? "Adding…"
+                  : `Add ${selectedBatchConversionIds.length || ""} selected`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

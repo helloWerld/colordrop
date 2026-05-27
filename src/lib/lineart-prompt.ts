@@ -1,5 +1,5 @@
 /**
- * Shared line-art instructions for Gemini and OpenAI conversion.
+ * Shared line-art instructions for image conversion providers.
  */
 
 export const LINEART_PROMPT_BASE =
