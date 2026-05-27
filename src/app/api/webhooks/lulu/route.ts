@@ -18,7 +18,9 @@ type LuluWebhookPrintJob = {
   status?: string | { name?: string };
   name?: string;
   message?: string;
-  tracking_info?: { tracking_id?: string; tracking_url?: string; tracking_number?: string }[] | { tracking_id?: string; tracking_url?: string };
+  tracking_info?:
+    | { tracking_id?: string; tracking_url?: string; tracking_number?: string }[]
+    | { tracking_id?: string; tracking_url?: string; tracking_number?: string };
   line_item_statuses?: Array<{
     messages?: {
       tracking_id?: string;
