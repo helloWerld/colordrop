@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/production-env-check", () => ({
   checkProductionEnv: () => ({ ready: true, warnings: [] }),
@@ -33,11 +33,15 @@ vi.mock("@/lib/lulu", () => ({
 }));
 
 describe("GET /api/health", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
 
-    process.env.NODE_ENV = "test";
+    vi.stubEnv("NODE_ENV", "test");
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     delete process.env.STRIPE_SECRET_KEY;
@@ -62,7 +66,7 @@ describe("GET /api/health", () => {
       activeKeysSet: false,
       activeMode: "production",
     });
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
 
     const { GET } = await import("./route");
     const res = await GET();
@@ -85,7 +89,7 @@ describe("GET /api/health", () => {
   });
 
   it("returns 200 when all checks pass", async () => {
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "service_role_key";
     process.env.STRIPE_SECRET_KEY = "sk_test_123";
@@ -116,7 +120,7 @@ describe("GET /api/health", () => {
   });
 
   it("returns 503 when a dependency check fails", async () => {
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "service_role_key";
     process.env.STRIPE_SECRET_KEY = "sk_test_123";

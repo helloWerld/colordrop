@@ -78,7 +78,11 @@ const SAMPLE_GALLERY = [
 ] as const;
 
 export default async function LandingPage() {
-  const { userId } = await auth();
+  // Middleware skips Clerk when no real key is set, so auth() would throw.
+  const clerkKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "";
+  const isClerkConfigured =
+    clerkKey.startsWith("pk_") && !clerkKey.includes("placeholder");
+  const { userId } = isClerkConfigured ? await auth() : { userId: null };
   const isSignedIn = Boolean(userId);
   const siteUrl = getSiteUrl().replace(/\/$/, "");
   const structuredData = {

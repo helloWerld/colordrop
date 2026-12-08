@@ -1,5 +1,5 @@
 import { createHmac } from "crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const headerState = vi.hoisted(() => ({
   current: new Headers(),
@@ -44,11 +44,15 @@ function luluSignature(payload: string, secret: string): string {
 }
 
 describe("POST /api/webhooks/lulu", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
     delete process.env.LULU_WEBHOOK_SECRET;
-    process.env.NODE_ENV = "test";
+    vi.stubEnv("NODE_ENV", "test");
     headerState.current = new Headers();
 
     supabaseSelectMock.mockReturnValue({ eq: supabaseEqMock });
@@ -73,7 +77,7 @@ describe("POST /api/webhooks/lulu", () => {
   });
 
   it("returns 500 in production when secret is missing", async () => {
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     delete process.env.LULU_WEBHOOK_SECRET;
 
     const { POST } = await import("./route");
@@ -86,7 +90,7 @@ describe("POST /api/webhooks/lulu", () => {
   });
 
   it("returns 400 in production when signature is invalid", async () => {
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     process.env.LULU_WEBHOOK_SECRET = "secret";
     headerState.current = new Headers([["Lulu-HMAC-SHA256", "not-valid"]]);
 
@@ -103,7 +107,7 @@ describe("POST /api/webhooks/lulu", () => {
   });
 
   it("updates an order from a valid documented wrapped payload", async () => {
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     process.env.LULU_WEBHOOK_SECRET = "secret";
     const body = JSON.stringify({
       topic: "PRINT_JOB_STATUS_CHANGED",
@@ -132,7 +136,7 @@ describe("POST /api/webhooks/lulu", () => {
   });
 
   it("stores shipped tracking from line item messages", async () => {
-    process.env.NODE_ENV = "production";
+    vi.stubEnv("NODE_ENV", "production");
     process.env.LULU_WEBHOOK_SECRET = "secret";
     const body = JSON.stringify({
       topic: "PRINT_JOB_STATUS_CHANGED",
